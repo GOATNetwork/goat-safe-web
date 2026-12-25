@@ -23,6 +23,8 @@ import ReviewRow from '@/components/new-safe/ReviewRow'
 import { BigNumber } from 'ethers'
 import { usePendingSafe } from '../StatusStep/usePendingSafe'
 import { type ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
+import { LATEST_SAFE_VERSION } from '@/config/constants'
+import { getGoatCanonicalDeployments } from '@/services/contracts/deployments'
 
 export const NetworkFee = ({ totalFee, chain }: { totalFee: string; chain: ChainInfo | undefined }) => {
   return (
@@ -54,13 +56,20 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
   const saltNonce = useMemo(() => Date.now(), [])
   const [_, setPendingSafe] = usePendingSafe()
 
+  const selectedSafeVersion = data.safeVersion || LATEST_SAFE_VERSION
+  const targetDeployments = useMemo(
+    () => getGoatCanonicalDeployments(selectedSafeVersion, chain?.chainId || '2345'),
+    [selectedSafeVersion, chain?.chainId],
+  )
+
   const safeParams = useMemo(() => {
     return {
       owners: data.owners.map((owner) => owner.address),
       threshold: data.threshold,
       saltNonce,
+      safeVersion: selectedSafeVersion,
     }
-  }, [data.owners, data.threshold, saltNonce])
+  }, [data.owners, data.threshold, saltNonce, selectedSafeVersion])
 
   const { gasLimit } = useEstimateSafeCreationGas(safeParams)
 
@@ -92,6 +101,7 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
     const pendingSafe = {
       ...data,
       saltNonce,
+      safeVersion: selectedSafeVersion,
     }
 
     setPendingSafe(pendingSafe)
@@ -106,6 +116,19 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
         <Grid container spacing={3}>
           <ReviewRow name="Network" value={<ChainIndicator chainId={chain?.chainId} inline />} />
           {data.name && <ReviewRow name="Name" value={<Typography>{data.name}</Typography>} />}
+          <ReviewRow
+            name="Contract version"
+            value={
+              <Box>
+                <Typography>Safe v{selectedSafeVersion} (SafeL2)</Typography>
+                {targetDeployments.proxyFactory?.defaultAddress && (
+                  <Typography variant="caption" color="text.secondary">
+                    Factory: {targetDeployments.proxyFactory.defaultAddress}
+                  </Typography>
+                )}
+              </Box>
+            }
+          />
           <ReviewRow
             name="Owners"
             value={

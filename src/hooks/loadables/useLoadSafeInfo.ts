@@ -17,7 +17,9 @@ const isKnownContract = (address: string): boolean => {
   return _SAFE_DEPLOYMENTS
     .concat(_SAFE_L2_DEPLOYMENTS)
     .some((safeDeployments) =>
-      (Object.values(safeDeployments.deployments) ?? []).some((deployment) => deployment.address === address),
+      (Object.values(safeDeployments.deployments) ?? []).some(
+        (deployment) => deployment.address.toLowerCase() === address.toLowerCase(),
+      ),
     )
 }
 
@@ -60,7 +62,7 @@ export const getSafeInfo = async (sdk: Safe, implementation: string): Promise<Sa
     fallbackHandler: addressEx(fallbackHandler),
     version,
 
-    // these tags are used to force hook reloads, not needed in Eternal Safe
+    // these tags are used to force hook reloads, not needed in GOAT Safe
     collectiblesTag: '',
     txQueuedTag: '',
     txHistoryTag: '',

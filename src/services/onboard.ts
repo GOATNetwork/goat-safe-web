@@ -40,9 +40,9 @@ export const createOnboard = (
     },
 
     appMetadata: {
-      name: 'Eternal Safe',
-      icon: location.origin + '/images/safe-logo-green.png',
-      description: 'Eternal Safe is a decentralized fork of Safe{Wallet}.',
+      name: 'GOAT Safe',
+      icon: location.origin + '/images/networks/goat.svg',
+      description: 'GOAT Safe is a decentralized Safe multisig wallet UI for GOAT Network.',
       recommendedInjectedWallets: getRecommendedInjectedWallets(),
     },
 

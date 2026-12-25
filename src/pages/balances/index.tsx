@@ -15,7 +15,7 @@ const Balances: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Assets'}</title>
+        <title>{'GOAT Safe – Assets'}</title>
       </Head>
 
       <AssetsHeader>

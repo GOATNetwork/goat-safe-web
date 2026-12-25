@@ -72,9 +72,18 @@ describe('useChainId hook', () => {
     expect(result.current).toEqual('137')
   })
 
-  it('should return the default chainId if no query params', () => {
+  it('should return the default GOAT chainId if no query params', () => {
     const { result } = renderHook(() => useChainId())
-    expect(result.current).toBe('11155111')
+    expect(result.current).toBe('2345')
+  })
+
+  it('should return GOAT chainId from goat: EIP-3770 safe prefix', () => {
+    ;(useParams as any).mockImplementation(() => ({
+      safe: 'goat:0x0000000000000000000000000000000000000001',
+    }))
+
+    const { result } = renderHook(() => useChainId())
+    expect(result.current).toBe('2345')
   })
 
   it('should return the chainId based on the chain query', () => {
@@ -137,7 +146,7 @@ describe('useChainId hook', () => {
     }))
 
     const { result } = renderHook(() => useChainId())
-    expect(result.current).toBe('11155111')
+    expect(result.current).toBe('2345')
   })
 
   it('should return the last used chain id if no wallet is connected and there is no chain in the URL', () => {

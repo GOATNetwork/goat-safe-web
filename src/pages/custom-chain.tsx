@@ -126,7 +126,7 @@ const CustomChain: NextPage = () => {
   return (
     <>
       <Head>
-        <title>Eternal Safe – Add Custom Network</title>
+        <title>GOAT Safe – Add Custom Network</title>
       </Head>
 
       <Container maxWidth="md" sx={{ py: 4 }}>
@@ -136,7 +136,7 @@ const CustomChain: NextPage = () => {
           </Typography>
 
           <Typography variant="body1" paragraph>
-            Add a custom network to Eternal Safe by providing the required network parameters.
+            Add a custom network to GOAT Safe by providing the required network parameters.
           </Typography>
 
           <Box component="form" onSubmit={handleSubmit} sx={{ mt: 3 }}>

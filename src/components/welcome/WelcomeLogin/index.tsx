@@ -7,14 +7,16 @@ import { selectRpc } from '@/store/settingsSlice'
 import LoadRPCUrl from '@/components/welcome/WelcomeLogin/LoadRPCUrl'
 import { CHAINLIST_URL } from '@/config/constants'
 import { useEffect, useState } from 'react'
-import { useWeb3 } from '@/hooks/wallets/web3'
+import { useWeb3, useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import NewSafe from './NewSafe'
 
 const WelcomeLogin = () => {
   const web3 = useWeb3()
+  const web3ReadOnly = useWeb3ReadOnly()
   const chain = useCurrentChain()
   const customRpc = useAppSelector(selectRpc)
   const customRpcUrl = chain ? customRpc?.[chain.chainId] : undefined
+  const hasRpcConnection = Boolean(web3 || customRpcUrl || web3ReadOnly)
 
   const [forceShowRpcInput, setForceShowRpcInput] = useState(false)
 
@@ -30,10 +32,10 @@ const WelcomeLogin = () => {
     <Paper className={css.loginCard} data-testid="welcome-login">
       <Box className={css.loginContent}>
         <Typography variant="h3" mt="auto" pt={5} fontWeight={700}>
-          Eternal Safe
+          GOAT Safe
         </Typography>
         {/* TODO(eternalsafe): Gracefully handle the web3 variable loading in after sometime */}
-        {(web3 || customRpcUrl) && !forceShowRpcInput ? (
+        {hasRpcConnection && !forceShowRpcInput ? (
           <>
             <Typography mb={2} textAlign="center">
               Create a new Safe or load an existing one.
@@ -69,7 +71,7 @@ const WelcomeLogin = () => {
         )}
 
         <Typography variant="subtitle2" textAlign="center" mt="auto" pt={3}>
-          {(customRpcUrl || web3) && (
+          {hasRpcConnection && (
             <Link type="button" component="button" onClick={toggleShowRpcInput} color="primary">
               {forceShowRpcInput ? 'Close' : 'Open'} RPC URL input
             </Link>

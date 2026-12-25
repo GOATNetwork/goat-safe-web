@@ -15,12 +15,12 @@ import type { JsonRpcProvider, Web3Provider } from '@ethersproject/providers'
 const MOCK_SAFE_ADDRESS = '0x0000000000000000000000000000000000005AFE'
 
 describe('safeUpgradeParams', () => {
-  it('Should upgrade L1 safe to L1 1.3.0', async () => {
+  it('Should upgrade L1 safe to latest L1 singleton', async () => {
     jest.spyOn(web3, 'getMultiWeb3ReadOnly').mockImplementation(
       () =>
         jest.fn().mockImplementation(() => {
           return {
-            getNetwork: jest.fn().mockResolvedValue({ chainId: Number(5) }),
+            getNetwork: jest.fn().mockResolvedValue({ chainId: Number(1) }),
             _isProvider: jest.fn().mockReturnValue(true),
           }
         })() as unknown as MulticallProvider<JsonRpcProvider | Web3Provider>,
@@ -33,7 +33,7 @@ describe('safeUpgradeParams', () => {
       version: '1.1.1',
     } as SafeInfo
 
-    const txs = await createUpdateSafeTxs(mockSafe, { chainId: '5', l2: false } as ChainInfo)
+    const txs = await createUpdateSafeTxs(mockSafe, { chainId: '1', l2: false } as ChainInfo)
     const [masterCopyTx, fallbackHandlerTx] = txs
     // Safe upgrades mastercopy and fallbackhandler
     expect(txs).toHaveLength(2)
@@ -43,7 +43,7 @@ describe('safeUpgradeParams', () => {
     expect(
       sameAddress(
         decodeChangeMasterCopyAddress(masterCopyTx.data),
-        getSafeSingletonDeployment({ version: LATEST_SAFE_VERSION, network: '5' })?.defaultAddress,
+        getSafeSingletonDeployment({ version: LATEST_SAFE_VERSION, network: '1' })?.defaultAddress,
       ),
     ).toBeTruthy()
 
@@ -53,7 +53,7 @@ describe('safeUpgradeParams', () => {
     expect(
       sameAddress(
         decodeSetFallbackHandlerAddress(fallbackHandlerTx.data),
-        getFallbackHandlerDeployment({ version: LATEST_SAFE_VERSION, network: '5' })?.defaultAddress,
+        getFallbackHandlerDeployment({ version: LATEST_SAFE_VERSION, network: '1' })?.defaultAddress,
       ),
     ).toBeTruthy()
   })

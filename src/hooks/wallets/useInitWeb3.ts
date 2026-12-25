@@ -18,6 +18,19 @@ import { closeByGroupKey, showNotification } from '@/store/notificationsSlice'
 import { MulticallWrapper } from 'ethers-multicall-provider'
 
 const RPC_URL_ERROR_KEY = 'rpc-url-error'
+const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11'
+const NO_AUTHENTICATION = 'NO_AUTHENTICATION'
+
+const getDefaultChainRpcUrl = (chain?: ReturnType<typeof useCurrentChain>): string | undefined => {
+  if (!chain) return undefined
+  if (chain.rpcUri?.authentication === NO_AUTHENTICATION && chain.rpcUri.value) {
+    return chain.rpcUri.value
+  }
+  if (chain.publicRpcUri?.authentication === NO_AUTHENTICATION && chain.publicRpcUri.value) {
+    return chain.publicRpcUri.value
+  }
+  return undefined
+}
 
 export const useInitWeb3 = () => {
   const dispatch = useAppDispatch()
@@ -27,20 +40,26 @@ export const useInitWeb3 = () => {
   const wallet = useWallet()
   const customRpc = useAppSelector(selectRpc)
   const customRpcUrl = chain ? customRpc?.[chain.chainId] : undefined
+  const defaultRpcUrl = getDefaultChainRpcUrl(chain)
+  const effectiveRpcUrl = customRpcUrl || defaultRpcUrl
   const web3 = useWeb3()
 
   useEffect(() => {
-    if (!chainId || (!customRpcUrl && !wallet && !web3)) {
+    if (!chainId || (!effectiveRpcUrl && !wallet && !web3)) {
       setWeb3(undefined)
       setWeb3ReadOnly(undefined)
       setMultiWeb3ReadOnly(undefined)
       return
     }
-    if (!customRpcUrl && !wallet) {
+    if (!effectiveRpcUrl && !wallet) {
       setWeb3(undefined)
       setWeb3ReadOnly(undefined)
       setMultiWeb3ReadOnly(undefined)
       return
+    }
+
+    if (!wallet) {
+      setWeb3(undefined)
     }
 
     if (wallet && wallet.chainId !== chainId) {
@@ -58,30 +77,40 @@ export const useInitWeb3 = () => {
       const internalWeb3 = createWeb3(wallet.provider)
       setWeb3(internalWeb3)
       dispatch(closeByGroupKey({ groupKey: RPC_URL_ERROR_KEY }))
-      if (internalWeb3 && !customRpcUrl) {
+      if (internalWeb3 && !effectiveRpcUrl) {
         setWeb3ReadOnly(internalWeb3)
         setMultiWeb3ReadOnly(MulticallWrapper.wrap(internalWeb3, 50))
         return
       }
     }
 
-    if (customRpcUrl) {
-      const web3ReadOnly = createWeb3ReadOnly(customRpcUrl)
+    if (effectiveRpcUrl) {
+      const web3ReadOnly = createWeb3ReadOnly(effectiveRpcUrl)
 
       web3ReadOnly._networkPromise
         .then((network) => {
           setWeb3ReadOnly(web3ReadOnly)
           dispatch(closeByGroupKey({ groupKey: RPC_URL_ERROR_KEY }))
 
-          const multiWeb3ReadOnly = createMultiWeb3ReadOnly(customRpcUrl, network)
+          const multiWeb3ReadOnly = createMultiWeb3ReadOnly(effectiveRpcUrl, network)
+          void web3ReadOnly
+            .getCode(MULTICALL3_ADDRESS)
+            .then((code) => {
+              if (code === '0x') {
+                ;(multiWeb3ReadOnly as unknown as { isMulticallEnabled: boolean }).isMulticallEnabled = false
+              }
+            })
+            .catch(() => undefined)
           setMultiWeb3ReadOnly(multiWeb3ReadOnly)
         })
         .catch((error) => {
-          dispatch(
-            setRpc({
-              chainId,
-            }),
-          )
+          if (customRpcUrl) {
+            dispatch(
+              setRpc({
+                chainId,
+              }),
+            )
+          }
           dispatch(
             showNotification({
               message: `Cannot connect to the provided RPC URL for  ${
@@ -92,10 +121,12 @@ export const useInitWeb3 = () => {
               detailedMessage: error.message,
             }),
           )
-          router.push({ pathname: AppRoutes.welcome.index, query: { chain: chain.shortName } })
+          if (customRpcUrl) {
+            router.push({ pathname: AppRoutes.welcome.index, query: { chain: chain.shortName } })
+          }
         })
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customRpcUrl, chain, wallet, chainId, router, dispatch])
+  }, [customRpcUrl, effectiveRpcUrl, chain, wallet, chainId, router, dispatch])
 }

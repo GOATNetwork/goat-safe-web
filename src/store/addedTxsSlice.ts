@@ -2,23 +2,44 @@ import { createSelector, createSlice, type PayloadAction } from '@reduxjs/toolki
 import type { RootState } from '.'
 import type { SafeTransactionData, SafeTransaction } from '@safe-global/safe-core-sdk-types'
 import EthSafeTransaction from '@safe-global/protocol-kit/dist/src/utils/transactions/SafeTransaction'
-import { EthSafeSignature } from '@safe-global/protocol-kit'
+import { GoatSafeSignature, isContractSignatureData } from '@/services/tx/safeSignature'
 
 export class EternalSafeTransaction extends EthSafeTransaction {
   timestamp: number
 
-  constructor(data: SafeTransactionData, signatures: Record<string, string>, timestamp: number) {
+  constructor(
+    data: SafeTransactionData,
+    signatures: Record<string, string>,
+    timestamp: number,
+    contractSignatures?: Record<string, boolean>,
+  ) {
     super(data)
     this.timestamp = timestamp
-    for (const [signer, data] of Object.entries(signatures)) {
-      this.addSignature(new EthSafeSignature(signer, data))
+    for (const [signer, sigData] of Object.entries(signatures)) {
+      const isContract = isContractSignatureData(sigData, contractSignatures?.[signer])
+      this.addSignature(new GoatSafeSignature(signer, sigData, isContract))
     }
+  }
+
+  override encodedSignatures(): string {
+    const signers = Array.from(this.signatures.keys()).sort()
+    const baseOffset = signers.length * 65
+    let staticParts = ''
+    let dynamicParts = ''
+    signers.forEach((signerAddress) => {
+      const signature = this.signatures.get(signerAddress) as GoatSafeSignature | undefined
+      const dynamicOffset = (baseOffset + dynamicParts.length / 2).toString(16)
+      staticParts += (signature?.staticPart(dynamicOffset) ?? '').slice(2)
+      dynamicParts += signature?.dynamicPart() ?? ''
+    })
+    return '0x' + staticParts + dynamicParts
   }
 }
 
 export type StoredSafeTransaction = {
   data: SafeTransactionData
   signatures: Record<string, string>
+  contractSignatures?: Record<string, boolean>
   timestamp: number
 }
 
@@ -61,8 +82,16 @@ export const addedTxsSlice = createSlice({
       // Merge the new signatures with the existing ones in state if present, taking the new signatures as precedence
       // Also turn them into a record for storing
       const signatures: Record<string, string> = state[chainId][safeAddress][txKey]?.signatures ?? {}
+      const contractSignatures: Record<string, boolean> = state[chainId][safeAddress][txKey]?.contractSignatures ?? {}
       for (const [signer, signature] of tx.signatures.entries()) {
         signatures[signer] = signature.data
+        const isContract = isContractSignatureData(
+          signature.data,
+          (signature as unknown as { isContractSignature?: boolean }).isContractSignature,
+        )
+        if (isContract) {
+          contractSignatures[signer] = true
+        }
       }
 
       const timestamp = state[chainId][safeAddress][txKey]?.timestamp ?? Date.now()
@@ -70,6 +99,7 @@ export const addedTxsSlice = createSlice({
       const storedTx: StoredSafeTransaction = {
         data,
         signatures,
+        ...(Object.keys(contractSignatures).length > 0 ? { contractSignatures } : {}),
         timestamp,
       }
 
@@ -114,7 +144,12 @@ export const selectAddedTxs = createSelector(
       [txKey: string]: EternalSafeTransaction
     } = {}
     Object.keys(loaded).forEach((key) => {
-      result[key] = new EternalSafeTransaction(loaded[key].data, loaded[key].signatures, loaded[key].timestamp)
+      result[key] = new EternalSafeTransaction(
+        loaded[key].data,
+        loaded[key].signatures,
+        loaded[key].timestamp,
+        loaded[key].contractSignatures,
+      )
     })
     return result
   },
@@ -130,6 +165,6 @@ export const selectAddedTx = createSelector(
     if (!loaded) {
       return
     }
-    return new EternalSafeTransaction(loaded.data, loaded.signatures, loaded.timestamp)
+    return new EternalSafeTransaction(loaded.data, loaded.signatures, loaded.timestamp, loaded.contractSignatures)
   },
 )

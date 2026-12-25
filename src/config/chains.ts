@@ -11,15 +11,21 @@ import { networks } from '@safe-global/protocol-kit/dist/src/utils/eip-3770/conf
  */
 type Chains = Record<string, string>
 
+if (!networks.some((network) => network.chainId === 2345)) {
+  networks.push({ chainId: 2345, shortName: 'goat' })
+}
+
 const chains = networks.reduce<Chains>((result, { shortName, chainId }) => {
   result[shortName] = chainId.toString()
   return result
 }, {})
 
-// Keep Sonic available until protocol-kit ships the shortName mapping in this app's pinned version.
+// Keep Sonic and GOAT available across EIP-3770 shortName lookups.
 chains.sonic = '146'
+chains.goat = '2345'
 
 const ChainLogos = {
+  [chains.goat]: '/images/networks/goat.svg',
   [chains.eth]: '/images/networks/mainnet.svg',
   [chains.bnb]: '/images/networks/bnb.svg',
   [chains.oeth]: '/images/networks/optimism.svg',

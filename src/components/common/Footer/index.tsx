@@ -37,7 +37,7 @@ const Footer = (): ReactElement | null => {
     <footer className={css.container}>
       <ul>
         <li>
-          <Typography variant="caption">Eternal Safe</Typography>
+          <Typography variant="caption">GOAT Safe</Typography>
         </li>
         <li>
           <FooterLink href={getHref(AppRoutes.imprint)}>Imprint</FooterLink>

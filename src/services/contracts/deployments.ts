@@ -2,15 +2,38 @@ import semverSatisfies from 'semver/functions/satisfies'
 import {
   getSafeSingletonDeployment,
   getSafeL2SingletonDeployment,
+  getMultiSendDeployment,
   getMultiSendCallOnlyDeployment,
   getFallbackHandlerDeployment,
+  getCompatibilityFallbackHandlerDeployment,
   getProxyFactoryDeployment,
   getSignMessageLibDeployment,
+  getCreateCallDeployment,
+  getSimulateTxAccessorDeployment,
 } from '@safe-global/safe-deployments'
 import type { SingletonDeployment, DeploymentFilter } from '@safe-global/safe-deployments'
 import type { ChainInfo, SafeInfo } from '@safe-global/safe-gateway-typescript-sdk'
 
-import { LATEST_SAFE_VERSION } from '@/config/constants'
+import { GOAT_MAINNET_CHAIN_ID, LATEST_SAFE_VERSION, type DeployableSafeVersion } from '@/config/constants'
+
+export const getGoatCanonicalDeployments = (
+  version: DeployableSafeVersion | string = LATEST_SAFE_VERSION,
+  chainId: string = GOAT_MAINNET_CHAIN_ID,
+) => {
+  const [cleanVersion] = version.split('+')
+  const filter: DeploymentFilter = { network: chainId, version: cleanVersion }
+  return {
+    safeL2Singleton: getSafeL2SingletonDeployment(filter),
+    safeL1Singleton: getSafeSingletonDeployment(filter),
+    proxyFactory: getProxyFactoryDeployment(filter),
+    multiSend: getMultiSendDeployment(filter),
+    multiSendCallOnly: getMultiSendCallOnlyDeployment(filter),
+    fallbackHandler: getCompatibilityFallbackHandlerDeployment(filter),
+    signMessageLib: getSignMessageLibDeployment(filter),
+    createCall: getCreateCallDeployment(filter),
+    simulateTxAccessor: getSimulateTxAccessorDeployment(filter),
+  }
+}
 
 export const _tryDeploymentVersions = (
   getDeployment: (filter?: DeploymentFilter) => SingletonDeployment | undefined,
@@ -26,9 +49,11 @@ export const _tryDeploymentVersions = (
     })
   }
 
+  const [cleanVersion] = version.split('+')
+
   // Supported Safe version
   return getDeployment({
-    version,
+    version: cleanVersion,
     network,
   })
 }

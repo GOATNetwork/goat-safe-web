@@ -440,23 +440,23 @@ describe('useGlobalImportFileParser', () => {
 
   it('should reject imported v2.5 custom chains that collide with built-in chains', () => {
     const collidingById = {
-      chainId: '1',
-      chainName: 'Ethereum Custom',
-      shortName: 'eth-custom',
+      chainId: '2345',
+      chainName: 'GOAT Custom',
+      shortName: 'goat-custom',
       custom: true,
       description: '',
       chainLogoUri: null,
-      l2: false,
+      l2: true,
       isTestnet: false,
-      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18, logoUri: '' },
+      nativeCurrency: { name: 'Bitcoin', symbol: 'BTC', decimals: 18, logoUri: '' },
       blockExplorerUriTemplate: {
-        address: 'https://etherscan.io/address/{{address}}',
-        txHash: 'https://etherscan.io/tx/{{txHash}}',
+        address: 'https://explorer.goat.network/address/{{address}}',
+        txHash: 'https://explorer.goat.network/tx/{{txHash}}',
         api: '',
       },
       features: [],
       disabledWallets: [],
-      theme: { textColor: '#001428', backgroundColor: '#DDDDDD' },
+      theme: { textColor: '#000000', backgroundColor: '#FFD800' },
       publicRpcUri: { authentication: 'NO_AUTH', value: 'https://rpc.example.com' },
       rpcUri: { authentication: 'NO_AUTH', value: 'https://rpc.example.com' },
       safeAppsRpcUri: { authentication: 'NO_AUTH', value: 'https://rpc.example.com' },
@@ -467,7 +467,7 @@ describe('useGlobalImportFileParser', () => {
     const collidingByShortName = {
       ...collidingById,
       chainId: '84532',
-      shortName: 'eth',
+      shortName: 'goat',
     }
 
     const jsonData = JSON.stringify({

@@ -5,8 +5,12 @@ description: 'Install the dependencies'
 runs:
   using: 'composite'
   steps:
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
     - name: Yarn cache
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
         path: |
           **/node_modules

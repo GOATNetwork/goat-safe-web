@@ -7,7 +7,7 @@ const Offline: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Offline'}</title>
+        <title>{'GOAT Safe – Offline'}</title>
       </Head>
 
       <main>

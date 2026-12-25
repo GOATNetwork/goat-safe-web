@@ -3,8 +3,8 @@ import { ContentSecurityPolicy, StrictTransportSecurity } from '@/config/securit
 import lightPalette from '@/components/theme/lightPalette'
 import darkPalette from '@/components/theme/darkPalette'
 
-const descriptionText = 'Eternal Safe is a decentralized fork of Safe{Wallet}.'
-const titleText = 'Eternal Safe'
+const descriptionText = 'GOAT Safe is a decentralized Safe multisig wallet UI for GOAT Network.'
+const titleText = 'GOAT Safe'
 
 const MetaTags = () => (
   <>
@@ -33,6 +33,7 @@ const MetaTags = () => (
     <link rel="manifest" href="/safe.webmanifest" />
 
     {/* Favicons */}
+    <link rel="icon" type="image/svg+xml" href="/images/networks/goat.svg" />
     <link rel="shortcut icon" href="/favicons/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/favicons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicons/favicon-32x32.png" />

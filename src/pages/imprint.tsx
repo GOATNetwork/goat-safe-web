@@ -8,19 +8,39 @@ import { REPO_URL } from '@/config/constants'
 const SafeImprint = () => (
   <div>
     <Typography variant="h1" mb={2}>
-      Disclaimer
+      Disclaimer &amp; Open-Source Notice
     </Typography>
     <Typography variant="h3" mb={2}>
-      What is Eternal Safe?
+      What is GOAT Safe?
     </Typography>
     <Typography mb={2}>
-      Eternal Safe is a fork of{' '}
-      <Link href={`https://github.com/safe-global/safe-wallet-web`} passHref legacyBehavior>
+      GOAT Safe (
+      <Link href={REPO_URL} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
-          Safe{'{Wallet}'}
+          GOATNetwork/goat-safe-web
         </MUILink>
-      </Link>{' '}
-      that focuses on privacy and decentralization.
+      </Link>
+      ) is a decentralized, zero-backend multisig wallet interface tailored for GOAT Network Mainnet (Chain ID: 2345).
+      It is a modified open-source derivative of{' '}
+      <Link href="https://github.com/protofire/protofire-multisig-headless" passHref legacyBehavior>
+        <MUILink target="_blank" rel="noreferrer">
+          protofire/protofire-multisig-headless
+        </MUILink>
+      </Link>
+      ,{' '}
+      <Link href="https://github.com/eternalsafe/wallet" passHref legacyBehavior>
+        <MUILink target="_blank" rel="noreferrer">
+          eternalsafe/wallet
+        </MUILink>
+      </Link>
+      , and{' '}
+      <Link href="https://github.com/safe-global/safe-wallet-monorepo" passHref legacyBehavior>
+        <MUILink target="_blank" rel="noreferrer">
+          Safe{'{Wallet}'} (v1.26.2)
+        </MUILink>
+      </Link>
+      . GOAT Safe is an independent deployment for the GOAT Network ecosystem and is not operated or endorsed by Safe
+      Global.
     </Typography>
     <Typography variant="h3" mb={2}>
       Accountability for links
@@ -30,31 +50,41 @@ const SafeImprint = () => (
       the linked pages.
     </Typography>
     <Typography variant="h3" mb={2}>
-      Copyright
+      Copyright &amp; GPL-3.0 Modification Notice
     </Typography>
-    <Typography>
-      This website and their contents are subject to copyright laws.{' '}
-      <Link href={`${REPO_URL}/blob/eternal-safe/LICENSE`} passHref legacyBehavior>
+    <Typography mb={2}>
+      Pursuant to Section 5 of the GNU General Public License v3.0, notice is hereby given that this software was
+      modified in 2026 to support GOAT Network Mainnet (Chain ID: 2345), Safe v1.5.0 &amp; v1.4.1 canonical contract
+      deployments, EIP-1271 dynamic contract signature merging in Smart Links, and GOAT Safe branding. Complete
+      corresponding source code is publicly available at{' '}
+      <Link href={REPO_URL} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
-          The code is open-source, released under GPL-3.0.
+          {REPO_URL}
+        </MUILink>
+      </Link>{' '}
+      and{' '}
+      <Link href={`${REPO_URL}/blob/HEAD/LICENSE`} passHref legacyBehavior>
+        <MUILink target="_blank" rel="noreferrer">
+          released under GNU GPL-3.0
         </MUILink>
       </Link>
+      .
     </Typography>
 
     <Typography variant="h1" mt={4} mb={2}>
       Licenses
     </Typography>
     <Typography variant="h3" mb={2}>
-      Libraries used in Eternal Safe
+      Libraries used in GOAT Safe
     </Typography>
     <Typography mb={2}>
-      All of the libraries that we depend on{' '}
-      <Link href={`${REPO_URL}/blob/eternal-safe/package.json`} passHref legacyBehavior>
+      All open-source libraries that this application depends on{' '}
+      <Link href={`${REPO_URL}/blob/HEAD/package.json`} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
-          can be viewed on GitHub.
+          can be viewed on GitHub
         </MUILink>
-      </Link>{' '}
-      We thank the open source community for all of their contributions.
+      </Link>
+      . We thank Safe Global, Eternal Safe, Protofire, and the open-source community for their contributions.
     </Typography>
 
     <Typography variant="h1" mt={4} mb={2}>
@@ -64,24 +94,24 @@ const SafeImprint = () => (
       Responsible disclosure
     </Typography>
     <Typography mb={2}>
-      Please DM{' '}
-      <Link href={`https://x.com/devanoneth`} passHref legacyBehavior>
+      To report a security issue, please open a confidential security advisory via{' '}
+      <Link href={`${REPO_URL}/security/advisories`} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
-          @devanoneth
+          GitHub Security Advisories
         </MUILink>
       </Link>{' '}
-      on X.
+      or contact the GOAT Network security team.
     </Typography>
 
     <Typography variant="h1" mt={4} mb={2}>
       Warranty
     </Typography>
     <Typography variant="h3" mb={2}>
-      GPL
+      GPL-3.0 No Warranty
     </Typography>
     <Typography mb={2}>
-      For the developers&apos; and authors&apos; protection, the GPL clearly explains that there is no warranty for this
-      free software.
+      For the developers&apos; and authors&apos; protection, the GNU General Public License v3.0 clearly explains that
+      there is no warranty for this free software, to the extent permitted by applicable law.
     </Typography>
   </div>
 )
@@ -90,7 +120,7 @@ const Imprint: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Imprint'}</title>
+        <title>{'GOAT Safe – Imprint'}</title>
       </Head>
 
       <main>

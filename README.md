@@ -1,204 +1,74 @@
-# Eternal Safe
+# GOAT Safe (`goat-safe-web`)
 
-[![License](https://img.shields.io/github/license/eternalsafe/wallet)](https://github.com/eternalsafe/wallet/blob/eternalsafe/LICENSE)
-[![Tests](https://img.shields.io/github/actions/workflow/status/eternalsafe/wallet/unit-tests.yml?branch=eternalsafe&label=tests)](https://github.com/eternalsafe/wallet/actions/workflows/unit-tests.yml)
-[![Telegram](https://telegram-badge.vercel.app/api/telegram-badge?channelId=@eternalsafe)](https://t.me/eternalsafe)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 
-Eternal Safe is a decentralized fork of [Safe{Wallet}](https://github.com/safe-global/safe-wallet-monorepo), forked at v1.26.2. Funded by the [Safe Grants Program](https://app.charmverse.io/safe-grants-program/page-005239065690887612).
+**GOAT Safe** is a 100% static, zero-backend multisig wallet web interface tailored exclusively for **GOAT Network Mainnet (`chainId: 2345`)**, supporting **Safe `v1.5.0`** (default) and **Safe `v1.4.1`** proxy deployments as well as existing `v1.5.0` / `v1.4.1` / `v1.3.0` accounts.
 
-- The latest released version is always accessible at [https://eternalsafe.eth](https://eternalsafe.eth). If your browser doesn't support ENS, you can use alternatives below with different privacy trade-offs:
-  - [https://eternalsafe.eth.limo](https://eternalsafe.eth.limo) - centralized ENS resolution.
-  - [https://eternalsafe-eth.ipns.inbrowser.link](https://eternalsafe-eth.ipns.inbrowser.link) - this [fetches and verifies client-side](https://inbrowser.link/) the IPFS content.
-- For the IPFS CID or pinned ENS subdomain, please check the [latest release](https://github.com/eternalsafe/wallet/releases/latest).
-- The latest commit on the `eternalsafe` branch is always accessible at [https://eternalsafe.vercel.app](https://eternalsafe.vercel.app).
+---
 
-## Differences from Safe{Wallet}
+## Open-Source License & GPL-3.0 Modification Notice
 
-- No analytics/tracking
-- No backend services needed, only an RPC URL
-- Easily runs on IPFS or locally
-- And more: [full list of changes](./todo.md)
+This software is licensed under the **GNU General Public License v3.0** — see [LICENSE](./LICENSE) for the full text.
 
-You can view the diff from the original Safe{Wallet} here: [https://github.com/eternalsafe/wallet/compare/eternalsafe..safe-global:safe-wallet-monorepo:v1.26.2](https://github.com/eternalsafe/wallet/compare/eternalsafe..safe-global:safe-wallet-monorepo:v1.26.2).  
-**Note**: This diff is viewed backwards, i.e. additions in this diff are actually lines which are removed in Eternal Safe, and vice versa. [Seems to be a bug in GitHub](https://github.com/eternalsafe/wallet/issues/18#issuecomment-2558403419).
+Pursuant to **Section 5 of GNU GPL v3.0**, notice is hereby given that [`GOATNetwork/goat-safe-web`](https://github.com/GOATNetwork/goat-safe-web) is a modified derivative work (modified December 2026) based on:
 
-### Smart Links
+1. [`protofire/protofire-multisig-headless`](https://github.com/protofire/protofire-multisig-headless) (GPL-3.0)
+2. [`eternalsafe/wallet`](https://github.com/eternalsafe/wallet) (GPL-3.0)
+3. [`safe-global/safe-wallet-monorepo` (`v1.26.2`)](https://github.com/safe-global/safe-wallet-monorepo) (GPL-3.0)
 
-Eternal Safe uses Smart Links to collect signatures in the name of decentralization, without relying on backend proposal services or external APIs.
+*Trademark Notice*: `Safe{Wallet}` is a trademark of Safe Ecosystem Foundation / Safe Global. GOAT Safe is an independent deployment maintained for the GOAT Network ecosystem and is not operated or endorsed by Safe Global.
 
-- A Smart Link is a URL with the Safe (`safe=...`) and an encoded transaction payload (`tx=...`).
-- It is expected that signers share these links with other owners through Telegram, Discord, email, or similar channels.
-- Each signer opens the link, reviews/signs, and re-shares the updated Smart Link so confirmations build up step by step.
+### Summary of Modifications in `goat-safe-web`
+- **GOAT Network Mainnet (`2345`) Exclusive Mode**: Preconfigured GOAT Mainnet (`shortName: goat`, `l2: true`, 18-decimal native `BTC`, [GOAT Explorer](https://explorer.goat.network)) with automatic default RPC initialization and EIP-3770 `goat:` prefix resolution.
+- **Safe `v1.5.0` & `v1.4.1` Dual-Version Support**: Upgraded `@safe-global/safe-deployments` to `1.37.68`, added `GoatEthersAdapter` for `v1.5.0` canonical contracts, and added a version selector (`v1.5.0` default / `v1.4.1` compatible) in the Create Safe flow.
+- **Smart Links Hardening**: Added `bigint`-safe transaction serialization and EIP-1271 dynamic contract signature packing (`v = 0` offset encoding) when merging signatures across `?safe=goat:0x...&tx=...` Smart Links.
 
-How signatures build up:
+---
 
-1. The transaction (including known signatures) is serialized and URL-safe encoded into `tx`.
-2. The receiver decodes it, computes the transaction hash (`txKey`), and stores it locally by `chainId -> safeAddress -> txKey`.
-3. Opening the same transaction again merges signatures by signer address, so each re-shared link can carry more confirmations.
-4. The UI then rewrites `?tx=...` to `?id=multisig_<safeAddress>_<txKey>` for a stable local reference.
+## Canonical Safe Contracts on GOAT Network Mainnet (`2345`)
 
-Note: Smart Links are encoded, not encrypted. Share only with trusted signers.
+| Contract | Safe `v1.5.0` (Default) | Safe `v1.4.1` (Compatible) |
+| :--- | :--- | :--- |
+| **`SafeL2`** | `0xEdd160fEBBD92E350D4D398fb636302fccd67C7e` | `0x29fcB43b46531BcA003ddC8FCB67FFE91900C762` |
+| **`Safe` (L1)** | `0xFf51A5898e281Db6DfC7855790607438dF2ca44b` | `0x41675C099F32341bf84BFc5382aF534df5C7461a` |
+| **`SafeProxyFactory`** | `0x14F2982D601c9458F93bd70B218933A6f8165e7b` | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` |
+| **`MultiSend`** | `0x218543288004CD07832472D464648173c77D7eB7` | `0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526` |
+| **`MultiSendCallOnly`** | `0xA83c336B20401Af773B6219BA5027174338D1836` | `0x9641d764fc13c8B624c04430C7356C1C7C8102e2` |
 
-### RPC
+---
 
-Eternal Safe relies completely on the provided RPC URL. It is very important to provide a stable and performant RPC node. Typically, public RPC URLs are not sufficient, and it is recommended to run against a private RPC URL or your own node directly.
+## Local Development & Static Build
 
-### Adding Custom Networks
+### Requirements
+- **Node.js** `>= 22.0.0`
+- **Yarn Classic** (`1.22.x`)
 
-You can add custom networks to Eternal Safe by including network parameters in the URL. Here's an example for adding Base Sepolia as a testnet:
+### Environment Variables
+Copy `.env.example` to `.env` (or edit `.env.production` before building for production):
 
-```
-https://eternalsafe.eth.limo?chainId=84532&chain=Base%20Sepolia&shortName=base-sepolia&rpc=https%3A%2F%2Fsepolia.base.org&currency=ETH&symbol=ETH&expAddr=https%3A%2F%2Fsepolia.basescan.org%2Faddress%2F%7B%7Baddress%7D%7D&expTx=https%3A%2F%2Fsepolia.basescan.org%2Ftx%2F%7B%7BtxHash%7D%7D&l2=true&testnet=true&multisendAddress=0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526&multisendCallOnlyAddress=0x9641d764fc13c8B624c04430C7356C1C7C8102e2
-```
+| Variable | Description | Default |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_IS_PRODUCTION` | Enable production build optimizations | `true` |
+| `NEXT_PUBLIC_SAFE_VERSION` | Default Safe version for new deployments (`1.5.0` or `1.4.1`) | `1.5.0` |
+| `NEXT_PUBLIC_GOAT_MAINNET_RPC` | Dedicated GOAT Mainnet JSON-RPC endpoint | `https://rpc.goat.network` |
+| `NEXT_PUBLIC_WC_PROJECT_ID` | WalletConnect v2 Project ID (can also be set in UI Settings) | `""` |
 
-Required URL parameters:
-
-- `chainId`: The chain ID of the network
-- `chain`: The name of the network (e.g. 'Base Sepolia')
-- `shortName`: The short name of the network (e.g. 'base-sepolia')
-- `rpc`: The RPC URL (must be URL-encoded)
-- `currency`: The name of the native currency
-- `symbol`: The symbol of the native currency
-
-Optional URL parameters:
-
-- `logo`: URL to the currency logo image (URL-encoded)
-- `expAddr`: Block explorer URL template for addresses (URL-encoded)
-- `expTx`: Block explorer URL template for transactions (URL-encoded)
-- `multisendAddress`: Override the chain MultiSend contract address (must be a valid Ethereum address)
-- `multisendCallOnlyAddress`: Override the chain MultiSendCallOnly contract address (must be a valid Ethereum address)
-- `l2`: Whether the network is a Layer 2 network (boolean, defaults to false)
-- `testnet`: Whether the network is a testnet (boolean, defaults to false)
-
-Validation and safety notes:
-
-- URL protocol allowlist is enforced: RPC must use `http`, `https`, `ws`, or `wss`; explorer/logo URLs must use `http` or `https`.
-- If you provide one multisend override, you must provide both.
-- Built-in networks can not be overridden via URL parameters.
-- A confirmation prompt is required before any URL-based network/RPC change is applied.
-- For explorer URLs, use `{{address}}` and `{{txHash}}` as placeholders that will be replaced with actual values.
-
-## Contributing
-
-Contributions, be it a bug report or a pull request, are very welcome. Please check our [contribution guidelines](CONTRIBUTING.md) beforehand.
-
-## Getting started with local development
-
-### Environment variables
-
-Create a `.env` file with environment variables. You can use the `.env.example` file as a reference.
-
-Here's the list of all the environment variables:
-
-| Env variable                | Description                                                                   |
-| --------------------------- | ----------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_IS_PRODUCTION` | Set to `true` to build a minified production app                              |
-| `NEXT_PUBLIC_SAFE_VERSION`  | The latest version of the Safe contract, defaults to 1.4.1                    |
-| `NEXT_PUBLIC_WC_PROJECT_ID` | [WalletConnect v2](https://docs.walletconnect.com/2.0/cloud/relay) project ID |
-
-If you don't provide some of the variables, the corresponding features will be disabled in the UI.
-
-WalletConnect API key resolution order:
-
-1. User-provided key saved in app settings
-2. `NEXT_PUBLIC_WC_PROJECT_ID` from `.env`
-3. Empty (WalletConnect disabled until a key is provided)
-
-### Running the app locally
-
-This project must be built and developed with **Yarn classic (1.x)**.  
-Using Yarn 2+/Berry, npm, or pnpm is not supported.
-
-Install the dependencies:
+### Commands
 
 ```bash
-yarn
+# Install dependencies & generate TypeChain contract factories
+yarn install
+
+# Run local development server (http://localhost:3000)
+yarn dev
+
+# Type-check, lint, and run unit tests
+yarn lint
+yarn test --watchAll=false
+
+# Export static production bundle to ./out
+yarn build
+
+# Preview static ./out bundle locally on http://localhost:8080
+yarn serve
 ```
-
-Run the development server:
-
-```bash
-yarn start
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the app.
-
-## Local hash lookup for transaction decoding
-
-The transaction decoder uses a local selector database in the browser. It does not depend on a remote decoding API in the normal flow.
-
-### Files involved
-
-- `public/signatures/export_chunk_*`: Pre-generated, compressed selector chunks served as static assets.
-- `src/utils/hash-lookup.ts`: Generated lookup helper that maps a 4-byte selector (`0x12345678`) to the correct chunk file.
-- `grab_split_db.sh`: Maintenance script used to rebuild selector chunks and regenerate `src/utils/hash-lookup.ts`.
-
-### Runtime concept
-
-1. The app extracts the first 4 bytes from calldata.
-2. `src/utils/hash-lookup.ts` chooses the matching chunk by hash range.
-3. The client fetches only that chunk from `/signatures/...`.
-4. The chunk is decompressed client-side and searched for matching function signatures.
-5. If no local match exists, raw calldata is shown.
-
-This keeps decoding local and avoids downloading the full signature dataset up front.
-
-### Rebuilding signature chunks
-
-Use the script when you want to refresh the local selector dataset:
-
-```bash
-./grab_split_db.sh
-```
-
-The script:
-
-1. Downloads signatures from the 4byte API.
-2. Normalizes/sorts/deduplicates entries.
-3. Splits the dataset into chunk files.
-4. Compresses chunks.
-5. Regenerates `src/utils/hash-lookup.ts` with updated hash ranges.
-
-Required CLI tools include: `curl`, `sort`, `split`, `awk`, `zstd`, and `node`.
-
-## Lint
-
-ESLint:
-
-```
-yarn lint --fix
-```
-
-Prettier:
-
-```
-yarn prettier
-```
-
-## Tests
-
-Unit tests:
-
-```
-yarn test --watch
-```
-
-## Component template
-
-To create a new component from a template:
-
-```
-yarn cmp MyNewComponent
-```
-
-## Frameworks
-
-This app is built using the following frameworks:
-
-- [Safe Core SDK (Protocol Kit)](https://github.com/safe-global/safe-core-sdk)
-- Next.js
-- React
-- Redux
-- MUI
-- ethers.js
-- web3-onboard

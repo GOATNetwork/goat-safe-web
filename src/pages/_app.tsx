@@ -96,7 +96,7 @@ const WebCoreApp = ({
   return (
     <StoreHydrator>
       <Head>
-        <title key="default-title">{'Eternal Safe'}</title>
+        <title key="default-title">{'GOAT Safe'}</title>
         <MetaTags />
       </Head>
 

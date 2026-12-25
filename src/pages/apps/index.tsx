@@ -45,7 +45,7 @@ const SafeApps: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Safe{Wallet} – My custom Safe Apps'}</title>
+        <title>{'GOAT Safe – My custom Safe Apps'}</title>
       </Head>
 
       <SafeAppsHeader />

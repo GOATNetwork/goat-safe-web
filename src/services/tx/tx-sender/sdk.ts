@@ -1,6 +1,5 @@
-import { getSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
+import { getSafeSDK, GoatEthersAdapter } from '@/hooks/coreSDK/safeCoreSDK'
 import type Safe from '@safe-global/protocol-kit'
-import { EthersAdapter } from '@safe-global/protocol-kit'
 import { ethers } from 'ethers'
 import { isWalletRejection, isHardwareWallet } from '@/utils/wallets'
 import { OperationType, type SafeTransaction } from '@safe-global/safe-core-sdk-types'
@@ -102,7 +101,7 @@ export const getUncheckedSafeSDK = async (onboard: OnboardAPI, chainId: SafeInfo
   const signer = await getAssertedChainSigner(onboard, chainId)
   const sdk = getAndValidateSafeSDK()
 
-  const ethAdapter = new EthersAdapter({
+  const ethAdapter = new GoatEthersAdapter({
     ethers,
     signerOrProvider: signer.connectUnchecked(),
   })
@@ -114,7 +113,7 @@ export const getSafeSDKWithSigner = async (onboard: OnboardAPI, chainId: SafeInf
   const signer = await getAssertedChainSigner(onboard, chainId)
   const sdk = getAndValidateSafeSDK()
 
-  const ethAdapter = new EthersAdapter({
+  const ethAdapter = new GoatEthersAdapter({
     ethers,
     signerOrProvider: signer,
   })

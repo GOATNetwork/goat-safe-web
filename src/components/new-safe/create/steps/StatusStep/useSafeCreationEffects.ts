@@ -49,7 +49,7 @@ const useSafeCreationEffects = ({
 
   // Add Safe to Added Safes and add owner and safe names to Address Book
   useEffect(() => {
-    if (status === SafeCreationStatus.SUCCESS && pendingSafe?.safeAddress) {
+    if ((status === SafeCreationStatus.SUCCESS || status === SafeCreationStatus.INDEXED) && pendingSafe?.safeAddress) {
       dispatch(
         updateAddressBook(
           chainId,

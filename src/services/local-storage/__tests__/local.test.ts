@@ -1,3 +1,4 @@
+import { LS_NAMESPACE } from '@/config/constants'
 import local from '../local'
 
 describe('local storage', () => {
@@ -14,7 +15,7 @@ describe('local storage', () => {
   describe('getItem', () => {
     it('returns a parsed value', () => {
       const stringifiedValue = JSON.stringify({ test: 'value' })
-      window.localStorage.setItem('ETERNALSAFE__test', stringifiedValue)
+      window.localStorage.setItem(`${LS_NAMESPACE}test`, stringifiedValue)
 
       expect(getItem('test')).toStrictEqual({ test: 'value' })
     })
@@ -27,7 +28,7 @@ describe('local storage', () => {
     it('saves a stringified value', () => {
       setItem('test', true)
       expect(getItem('test')).toBe(true)
-      expect(window.localStorage.getItem('ETERNALSAFE__test')).toBe('true')
+      expect(window.localStorage.getItem(`${LS_NAMESPACE}test`)).toBe('true')
     })
   })
 
@@ -35,7 +36,7 @@ describe('local storage', () => {
     it('removes the key when passing undefined', () => {
       setItem('test_undefined', undefined)
       expect(getItem('test_undefined')).toBe(null)
-      expect(window.localStorage.getItem('ETERNALSAFE__test_undefined')).toBe(null)
+      expect(window.localStorage.getItem(`${LS_NAMESPACE}test_undefined`)).toBe(null)
     })
   })
 })

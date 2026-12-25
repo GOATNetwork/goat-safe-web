@@ -12,6 +12,7 @@ import { useRouter } from 'next/router'
 import css from './styles.module.css'
 import { useChainId } from '@/hooks/useChainId'
 import { type ReactElement, useMemo, useCallback } from 'react'
+import { ALLOW_CUSTOM_CHAINS } from '@/config/constants'
 import { AppRoutes } from '@/config/routes'
 import { useAppDispatch } from '@/store'
 import { removeChain } from '@/store/customChainsSlice'
@@ -181,19 +182,23 @@ const NetworkSelector = (props: { onChainSelect?: () => void }): ReactElement =>
       {prodNets.map((chain) => renderMenuItem(chain))}
 
       {/* Testnets */}
-      <ListSubheader className={css.listSubHeader}>Testnets</ListSubheader>
+      {testNets.length > 0 && <ListSubheader className={css.listSubHeader}>Testnets</ListSubheader>}
       {testNets.map((chain) => renderMenuItem(chain))}
 
       {/* Create Custom Chain Option */}
-      <Divider sx={{ my: 1 }} />
-      <MenuItem value={CUSTOM_CHAIN_VALUE} className={css.menuItem}>
-        <Link href={AppRoutes.customChain} onClick={props.onChainSelect} className={css.item}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <AddCircleOutlineIcon sx={{ mr: 1, fontSize: '1rem' }} />
-            <span>Create Custom Chain</span>
-          </div>
-        </Link>
-      </MenuItem>
+      {ALLOW_CUSTOM_CHAINS && (
+        <>
+          <Divider sx={{ my: 1 }} />
+          <MenuItem value={CUSTOM_CHAIN_VALUE} className={css.menuItem}>
+            <Link href={AppRoutes.customChain} onClick={props.onChainSelect} className={css.item}>
+              <div style={{ display: 'flex', alignItems: 'center' }}>
+                <AddCircleOutlineIcon sx={{ mr: 1, fontSize: '1rem' }} />
+                <span>Create Custom Chain</span>
+              </div>
+            </Link>
+          </MenuItem>
+        </>
+      )}
     </Select>
   ) : (
     <Skeleton width={94} height={31} sx={{ mx: 2 }} />

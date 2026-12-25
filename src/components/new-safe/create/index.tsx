@@ -17,13 +17,14 @@ import type { CreateSafeInfoItem } from '@/components/new-safe/create/CreateSafe
 import CreateSafeInfos from '@/components/new-safe/create/CreateSafeInfos'
 import { type ReactElement, useMemo, useState } from 'react'
 import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle } from '@/config/constants'
+import { HelpCenterArticle, LATEST_SAFE_VERSION, type DeployableSafeVersion } from '@/config/constants'
 
 export type NewSafeFormData = {
   name: string
   threshold: number
   owners: NamedAddress[]
   saltNonce: number
+  safeVersion?: DeployableSafeVersion
   safeAddress?: string
 }
 
@@ -161,6 +162,7 @@ const CreateSafe = () => {
     owners: [defaultOwner],
     threshold: 1,
     saltNonce: Date.now(),
+    safeVersion: LATEST_SAFE_VERSION,
   }
 
   const onClose = () => {

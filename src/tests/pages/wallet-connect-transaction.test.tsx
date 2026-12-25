@@ -116,7 +116,7 @@ describe('WalletConnect transaction page', () => {
     render(<WalletConnectTransactionPage />)
 
     await waitFor(() => {
-      expect(document.title).toBe('Eternal Safe - WalletConnect Transaction')
+      expect(document.title).toBe('GOAT Safe - WalletConnect Transaction')
     })
 
     fireEvent.click(screen.getAllByRole('button', { name: 'close' })[0])

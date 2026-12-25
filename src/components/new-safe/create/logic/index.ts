@@ -23,7 +23,7 @@ import type Safe from '@safe-global/protocol-kit'
 import type { DeploySafeProps } from '@safe-global/protocol-kit'
 import { createEthersAdapter } from '@/hooks/coreSDK/safeCoreSDK'
 import { backOff } from 'exponential-backoff'
-import { LATEST_SAFE_VERSION } from '@/config/constants'
+import { LATEST_SAFE_VERSION, type DeployableSafeVersion } from '@/config/constants'
 import { EMPTY_DATA, ZERO_ADDRESS } from '@safe-global/protocol-kit/dist/src/utils/constants'
 import { formatError } from '@/utils/formatters'
 import { getSafeSDKAndImplementation, getSafeAddressFromTxReceipt } from '@/hooks/coreSDK/useInitSafeCoreSDK'
@@ -35,6 +35,7 @@ export type SafeCreationProps = {
   owners: string[]
   threshold: number
   saltNonce: number
+  safeVersion?: DeployableSafeVersion
 }
 
 /**
@@ -45,7 +46,8 @@ export const getSafeDeployProps = async (
   callback: (txHash: string) => void,
   chainId: string,
 ): Promise<DeploySafeProps> => {
-  const readOnlyFallbackHandlerContract = await getReadOnlyFallbackHandlerContract(chainId, LATEST_SAFE_VERSION)
+  const targetVersion = safeParams.safeVersion || LATEST_SAFE_VERSION
+  const readOnlyFallbackHandlerContract = await getReadOnlyFallbackHandlerContract(chainId, targetVersion)
 
   return {
     safeAccountConfig: {
@@ -61,10 +63,18 @@ export const getSafeDeployProps = async (
 /**
  * Create a Safe creation transaction via Core SDK and submits it to the wallet
  */
-export const createNewSafe = async (ethersProvider: Web3Provider, props: DeploySafeProps): Promise<Safe> => {
+export const createNewSafe = async (
+  ethersProvider: Web3Provider,
+  props: DeploySafeProps,
+  safeVersion: DeployableSafeVersion = LATEST_SAFE_VERSION,
+): Promise<Safe> => {
   const ethAdapter = createEthersAdapter(ethersProvider)
 
-  const safeFactory = await SafeFactory.create({ ethAdapter, safeVersion: LATEST_SAFE_VERSION as SafeVersion })
+  const safeFactory = await SafeFactory.create({
+    ethAdapter,
+    safeVersion: safeVersion as unknown as SafeVersion,
+    isL1SafeMasterCopy: false,
+  })
   return safeFactory.deploySafe(props)
 }
 
@@ -76,11 +86,12 @@ export const encodeSafeCreationTx = async ({
   owners,
   threshold,
   saltNonce,
+  safeVersion = LATEST_SAFE_VERSION,
   chain,
 }: SafeCreationProps & { chain: ChainInfo }) => {
-  const readOnlySafeContract = await getReadOnlyGnosisSafeContract(chain, LATEST_SAFE_VERSION)
-  const readOnlyProxyContract = await getReadOnlyProxyFactoryContract(chain.chainId, LATEST_SAFE_VERSION)
-  const readOnlyFallbackHandlerContract = await getReadOnlyFallbackHandlerContract(chain.chainId, LATEST_SAFE_VERSION)
+  const readOnlySafeContract = await getReadOnlyGnosisSafeContract(chain, safeVersion)
+  const readOnlyProxyContract = await getReadOnlyProxyFactoryContract(chain.chainId, safeVersion)
+  const readOnlyFallbackHandlerContract = await getReadOnlyFallbackHandlerContract(chain.chainId, safeVersion)
 
   const setupData = readOnlySafeContract.encode('setup', [
     owners,
@@ -106,13 +117,15 @@ export const getSafeCreationTxInfo = async (
   saltNonce: NewSafeFormData['saltNonce'],
   chain: ChainInfo,
   wallet: ConnectedWallet,
+  safeVersion: DeployableSafeVersion = LATEST_SAFE_VERSION,
 ): Promise<PendingSafeTx> => {
-  const readOnlyProxyContract = await getReadOnlyProxyFactoryContract(chain.chainId, LATEST_SAFE_VERSION)
+  const readOnlyProxyContract = await getReadOnlyProxyFactoryContract(chain.chainId, safeVersion)
 
   const data = await encodeSafeCreationTx({
     owners: owners.map((owner) => owner.address),
     threshold,
     saltNonce,
+    safeVersion,
     chain,
   })
 
@@ -132,8 +145,9 @@ export const estimateSafeCreationGas = async (
   from: string,
   safeParams: SafeCreationProps,
 ): Promise<BigNumber> => {
-  const readOnlyProxyFactoryContract = await getReadOnlyProxyFactoryContract(chain.chainId, LATEST_SAFE_VERSION)
-  const encodedSafeCreationTx = encodeSafeCreationTx({ ...safeParams, chain })
+  const targetVersion = safeParams.safeVersion || LATEST_SAFE_VERSION
+  const readOnlyProxyFactoryContract = await getReadOnlyProxyFactoryContract(chain.chainId, targetVersion)
+  const encodedSafeCreationTx = await encodeSafeCreationTx({ ...safeParams, safeVersion: targetVersion, chain })
 
   return provider.estimateGas({
     from: from,

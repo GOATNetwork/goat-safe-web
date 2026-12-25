@@ -172,8 +172,8 @@ const useWalletConnect = (): WalletConnectHook => {
           walletKitRef.current = await WalletKit.init({
             core,
             metadata: {
-              name: 'Eternal Safe Wallet',
-              description: 'Eternal Safe Wallet for Web3',
+              name: 'GOAT Safe Wallet',
+              description: 'GOAT Safe Wallet for Web3',
               url: window.location.origin,
               icons: [`${window.location.origin}/favicon.ico`],
             },

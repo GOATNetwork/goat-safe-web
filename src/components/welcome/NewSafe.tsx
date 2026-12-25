@@ -29,17 +29,17 @@ const NewSafe = () => {
             </Box>
 
             <Typography variant="h1" fontSize={[44, null, 52]} lineHeight={1} letterSpacing={-1.5} color="static.main">
-              A decentralized UI for Safe.
+              Decentralized Safe UI for GOAT Network.
             </Typography>
 
             <Typography mb={1} color="static.main">
-              You are currently interacting with Eternal Safe, a fork of {'Safe{Wallet}'}.
+              Manage Safe v1.5.0 &amp; v1.4.1 multisig accounts directly on GOAT Network Mainnet (Chain ID: 2345).
             </Typography>
 
             <ul className={css.bulletList}>
-              <BulletListItem text="Requires no backend services" />
-              <BulletListItem text="Can be run completely locally" />
-              <BulletListItem text="Funded by the Safe Grants Program" />
+              <BulletListItem text="Zero backend services — 100% static &amp; self-custodial" />
+              <BulletListItem text="Supports Safe v1.5.0 &amp; v1.4.1 deployment and signing" />
+              <BulletListItem text="Off-chain signature sharing via Smart Links" />
             </ul>
           </div>
         </Grid>

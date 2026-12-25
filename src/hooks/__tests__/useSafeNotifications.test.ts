@@ -88,7 +88,7 @@ describe('useSafeNotifications', () => {
       expect(result.current).toBeUndefined()
       expect(showNotification).toHaveBeenCalledWith({
         variant: 'warning',
-        message: `Safe Account version 0.0.1 is not supported by Eternal Safe. You can update your Safe Account in Safe{Wallet}.`,
+        message: `Safe Account version 0.0.1 is not supported by GOAT Safe. You can update your Safe Account in Safe{Wallet}.`,
         groupKey: 'safe-outdated-version',
         link: {
           href: 'https://app.safe.global',
@@ -142,11 +142,11 @@ describe('useSafeNotifications', () => {
       expect(showNotification).toHaveBeenCalledWith({
         variant: 'warning',
         message: `This Safe Account was created with an unsupported base contract.
-            Eternal Safe may not work correctly, proceed at your own risk.`,
+            GOAT Safe may not work correctly, proceed at your own risk.`,
         groupKey: 'invalid-mastercopy',
         link: {
-          href: 'https://github.com/eternalsafe/wallet/releases/latest',
-          title: 'Check for Eternal Safe updates',
+          href: 'https://github.com/GOATNetwork/goat-safe-web/releases/latest',
+          title: 'Check for GOAT Safe updates',
         },
       })
     })

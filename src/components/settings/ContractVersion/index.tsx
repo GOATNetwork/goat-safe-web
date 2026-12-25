@@ -37,7 +37,7 @@ export const ContractVersion = () => {
               icon={<SvgIcon component={InfoIcon} inheritViewBox color="secondary" />}
             >
               <AlertTitle sx={{ fontWeight: 700 }}>
-                This version of Eternal Safe works best with Safe version {LATEST_SAFE_VERSION}.
+                This version of GOAT Safe works best with Safe version {LATEST_SAFE_VERSION}.
               </AlertTitle>
 
               <Typography>
@@ -50,14 +50,14 @@ export const ContractVersion = () => {
               icon={<SvgIcon component={InfoIcon} inheritViewBox color="secondary" />}
             >
               <AlertTitle sx={{ fontWeight: 700 }}>
-                This version of Eternal Safe works best with {LATEST_SAFE_VERSION}.
+                This version of GOAT Safe works best with {LATEST_SAFE_VERSION}.
               </AlertTitle>
 
               <Typography>
-                You appear to be using an unsupported version of Safe, which may cause issues using Eternal Safe. You
-                can continue to use it at your own risk or{' '}
+                You appear to be using an unsupported version of Safe, which may cause issues using GOAT Safe. You can
+                continue to use it at your own risk or{' '}
                 <Link href={REPO_LATEST_RELEASE_URL} target="_blank" rel="noreferrer">
-                  check if there is a newer version of Eternal Safe
+                  check if there is a newer version of GOAT Safe
                 </Link>
                 .
               </Typography>

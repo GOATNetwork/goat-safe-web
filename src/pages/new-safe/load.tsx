@@ -11,7 +11,7 @@ const Load: NextPage = () => {
   return (
     <main>
       <Head>
-        <title>{'Eternal Safe – Add Safe Account'}</title>
+        <title>{'GOAT Safe – Add Safe Account'}</title>
       </Head>
 
       {safeAddress ? (

@@ -1,5 +1,19 @@
-import { InputAdornment, Tooltip, SvgIcon, Typography, Box, Divider, Button, Grid } from '@mui/material'
-import { FormProvider, useForm } from 'react-hook-form'
+import {
+  InputAdornment,
+  Tooltip,
+  SvgIcon,
+  Typography,
+  Box,
+  Divider,
+  Button,
+  Grid,
+  FormControl,
+  FormLabel,
+  RadioGroup,
+  FormControlLabel,
+  Radio,
+} from '@mui/material'
+import { Controller, FormProvider, useForm } from 'react-hook-form'
 import { useMnemonicSafeName } from '@/hooks/useMnemonicName'
 import InfoIcon from '@/public/images/notifications/info.svg'
 import NetworkSelector from '@/components/common/NetworkSelector'
@@ -13,16 +27,19 @@ import useIsWrongChain from '@/hooks/useIsWrongChain'
 import NetworkWarning from '@/components/new-safe/create/NetworkWarning'
 import NameInput from '@/components/common/NameInput'
 import { AppRoutes } from '@/config/routes'
+import { DEPLOYABLE_SAFE_VERSIONS, LATEST_SAFE_VERSION, type DeployableSafeVersion } from '@/config/constants'
 import MUILink from '@mui/material/Link'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 
 type SetNameStepForm = {
   name: string
+  safeVersion: DeployableSafeVersion
 }
 
 enum SetNameStepFields {
   name = 'name',
+  safeVersion = 'safeVersion',
 }
 
 const SET_NAME_STEP_FORM_ID = 'create-safe-set-name-step-form'
@@ -42,18 +59,20 @@ function SetNameStep({
     mode: 'all',
     defaultValues: {
       [SetNameStepFields.name]: data.name,
+      [SetNameStepFields.safeVersion]: data.safeVersion || LATEST_SAFE_VERSION,
     },
   })
 
   const {
     handleSubmit,
+    control,
     formState: { errors, isValid },
   } = formMethods
 
-  const onFormSubmit = (data: Pick<NewSafeFormData, 'name'>) => {
-    const name = data.name || fallbackName
+  const onFormSubmit = (formData: Pick<NewSafeFormData, 'name' | 'safeVersion'>) => {
+    const name = formData.name || fallbackName
     setSafeName(name)
-    onSubmit({ ...data, name })
+    onSubmit({ ...data, ...formData, name, safeVersion: formData.safeVersion || LATEST_SAFE_VERSION })
   }
 
   const onCancel = () => {
@@ -94,6 +113,35 @@ function SetNameStep({
               </Box>
             </Grid>
           </Grid>
+
+          <Box mt={3}>
+            <FormControl component="fieldset" fullWidth>
+              <FormLabel component="legend" sx={{ fontWeight: 700, color: 'text.primary', mb: 1 }}>
+                Safe contract version
+              </FormLabel>
+              <Controller
+                control={control}
+                name={SetNameStepFields.safeVersion}
+                render={({ field }) => (
+                  <RadioGroup {...field} row aria-describedby="safe-version-helper">
+                    {DEPLOYABLE_SAFE_VERSIONS.map((version) => (
+                      <FormControlLabel
+                        key={version}
+                        value={version}
+                        control={<Radio color="primary" />}
+                        label={version === '1.5.0' ? 'Safe v1.5.0 (Latest, default)' : `Safe v${version} (Compatible)`}
+                        data-testid={`safe-version-option-${version}`}
+                      />
+                    ))}
+                  </RadioGroup>
+                )}
+              />
+              <Typography id="safe-version-helper" variant="caption" color="text.secondary">
+                Deploys canonical SafeL2 proxy contracts on GOAT Network Mainnet (Chain ID: 2345).
+              </Typography>
+            </FormControl>
+          </Box>
+
           <Typography variant="body2" mt={2}>
             By continuing, you agree to have read and understood the{' '}
             <Link href={AppRoutes.imprint} passHref legacyBehavior>

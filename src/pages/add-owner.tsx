@@ -23,7 +23,7 @@ const AddOwner: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Add Owner'}</title>
+        <title>{'GOAT Safe – Add Owner'}</title>
       </Head>
     </>
   )

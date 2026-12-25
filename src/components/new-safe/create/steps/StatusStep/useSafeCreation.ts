@@ -21,6 +21,7 @@ import { closeByGroupKey } from '@/store/notificationsSlice'
 import { waitForCreateSafeTx } from '@/services/tx/txMonitor'
 import useGasPrice from '@/hooks/useGasPrice'
 import { FEATURES, hasFeature } from '@/utils/chains'
+import { LATEST_SAFE_VERSION } from '@/config/constants'
 import type { DeploySafeProps } from '@safe-global/protocol-kit'
 import { usePendingSafe } from './usePendingSafe'
 
@@ -70,15 +71,16 @@ export const useSafeCreation = (
     setIsCreating(true)
     dispatch(closeByGroupKey({ groupKey: SAFE_CREATION_ERROR_KEY }))
 
-    const { owners, threshold, saltNonce } = pendingSafe
+    const { owners, threshold, saltNonce, safeVersion = LATEST_SAFE_VERSION } = pendingSafe
 
     try {
-      const tx = await getSafeCreationTxInfo(provider, owners, threshold, saltNonce, chain, wallet)
+      const tx = await getSafeCreationTxInfo(provider, owners, threshold, saltNonce, chain, wallet, safeVersion)
 
       const safeParams = {
         threshold,
         owners: owners.map((owner) => owner.address),
         saltNonce,
+        safeVersion,
       }
 
       const safeDeployProps = await getSafeDeployProps(
@@ -97,10 +99,14 @@ export const useSafeCreation = (
           }
         : { gasPrice: maxFeePerGas?.toString(), gasLimit: gasLimit.toString() }
 
-      await createNewSafe(provider, {
-        ...safeDeployProps,
-        options,
-      })
+      await createNewSafe(
+        provider,
+        {
+          ...safeDeployProps,
+          options,
+        },
+        safeVersion,
+      )
       setStatus(SafeCreationStatus.SUCCESS)
     } catch (err) {
       const _err = err as EthersError

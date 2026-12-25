@@ -17,7 +17,7 @@ const Settings: NextPage = () => {
   return (
     <>
       <Head>
-        <title>{'Eternal Safe – Settings'}</title>
+        <title>{'GOAT Safe – Settings'}</title>
       </Head>
     </>
   )

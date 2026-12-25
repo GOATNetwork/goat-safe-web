@@ -13,7 +13,7 @@ import { OFFICIAL_APP_URL, REPO_LATEST_RELEASE_URL } from '@/config/constants'
 
 const REPO_LINK = {
   href: REPO_LATEST_RELEASE_URL,
-  title: 'Check for Eternal Safe updates',
+  title: 'Check for GOAT Safe updates',
 }
 
 const OFFICIAL_LINK = {
@@ -99,7 +99,7 @@ const useSafeNotifications = (): void => {
         groupKey: OUTDATED_VERSION_KEY,
 
         message: isUnsupported
-          ? `Safe Account version ${version} is not supported by Eternal Safe. You can update your Safe Account in Safe{Wallet}.`
+          ? `Safe Account version ${version} is not supported by GOAT Safe. You can update your Safe Account in Safe{Wallet}.`
           : `Your Safe Account version ${version} is out of date. Please update it using Safe{Wallet}.`,
 
         link: OFFICIAL_LINK,
@@ -136,7 +136,7 @@ const useSafeNotifications = (): void => {
       showNotification({
         variant: 'warning',
         message: `This Safe Account was created with an unsupported base contract.
-            Eternal Safe may not work correctly, proceed at your own risk.`,
+            GOAT Safe may not work correctly, proceed at your own risk.`,
         groupKey: 'invalid-mastercopy',
         link: REPO_LINK,
       }),

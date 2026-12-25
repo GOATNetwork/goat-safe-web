@@ -61,7 +61,7 @@ const WalletConnectTransactionPage = () => {
   const txParams = extractWalletConnectTxParams(pendingRequest, chainId, safeAddress)
 
   useEffect(() => {
-    document.title = 'Eternal Safe - WalletConnect Transaction'
+    document.title = 'GOAT Safe - WalletConnect Transaction'
   }, [])
 
   useEffect(() => {
@@ -135,7 +135,7 @@ const WalletConnectTransactionPage = () => {
   return (
     <>
       <Head>
-        <title>Eternal Safe - WalletConnect Transaction</title>
+        <title>GOAT Safe - WalletConnect Transaction</title>
       </Head>
       <TxModalDialog open onClose={() => void handleReject()} fullWidth>
         <TxLayout title="Confirm transaction" subtitle="WalletConnect transaction request" step={0}>

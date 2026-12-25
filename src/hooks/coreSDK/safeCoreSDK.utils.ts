@@ -20,10 +20,30 @@ export type MultiSendContractOverrides = {
 }
 
 type SafeDeploymentVersionConfig = (typeof safeDeploymentsVersions)[string]
-const SAFE_DEPLOYMENT_VERSION_ORDER = ['1.4.1', '1.3.0', '1.2.0', '1.1.1', '1.0.0']
+
+export const ensureSafeDeployments150Registered = () => {
+  if (!safeDeploymentsVersions['1.5.0']) {
+    safeDeploymentsVersions['1.5.0'] = {
+      safeMasterCopyVersion: '1.5.0',
+      safeMasterCopyL2Version: '1.5.0',
+      safeProxyFactoryVersion: '1.5.0',
+      compatibilityFallbackHandler: '1.5.0',
+      multiSendVersion: '1.5.0',
+      multiSendCallOnlyVersion: '1.5.0',
+      signMessageLibVersion: '1.5.0',
+      createCallVersion: '1.5.0',
+    }
+  }
+}
+
+ensureSafeDeployments150Registered()
+
+const SAFE_DEPLOYMENT_VERSION_ORDER = ['1.5.0', '1.4.1', '1.3.0', '1.2.0', '1.1.1', '1.0.0']
 
 const getSafeDeploymentVersionConfig = (safeVersion: string): SafeDeploymentVersionConfig => {
-  const matchedVersion = SAFE_DEPLOYMENT_VERSION_ORDER.find((version) => semverSatisfies(safeVersion, version))
+  ensureSafeDeployments150Registered()
+  const [cleanVersion] = safeVersion.split('+')
+  const matchedVersion = SAFE_DEPLOYMENT_VERSION_ORDER.find((version) => semverSatisfies(cleanVersion, version))
   return safeDeploymentsVersions[matchedVersion || '1.3.0']
 }
 
@@ -36,11 +56,12 @@ const getDeploymentAddress = (
     return undefined
   }
 
-  return getDeployment({
+  const deployment = getDeployment({
     version,
     network: chainId,
     released: true,
-  })?.defaultAddress
+  })
+  return deployment?.networkAddresses?.[chainId] ?? deployment?.defaultAddress
 }
 
 const getBaseContractNetworkConfig = (
