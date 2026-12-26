@@ -48,7 +48,7 @@ import { SafeAppsTxFlow, SignMessageFlow, SignMessageOnChainFlow } from '@/compo
 import useBalances from '@/hooks/useBalances'
 import { selectAddedTxs } from '@/store/addedTxsSlice'
 import { selectTxHistory } from '@/store/txHistorySlice'
-import { extractTxDetails } from '@/services/tx/extractTxInfo'
+import { verifiedDetails } from '@/services/tx/verifiedDetails'
 import { enrichTransactionDetailsFromHistory, partiallyDecodedTransaction } from '@/utils/transactions'
 
 type AppFrameProps = {
@@ -99,7 +99,7 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
       const executedTx = Object.values(txHistory || {}).find((tx) => tx.safeTxHash === safeTxHash)
 
       if (localTx) {
-        const details = await extractTxDetails(safeAddress, localTx, safe)
+        const details = await verifiedDetails(safeAddress, localTx, safe, safeTxHash)
 
         if (executedTx) {
           enrichTransactionDetailsFromHistory(details, executedTx)

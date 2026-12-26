@@ -1,6 +1,8 @@
 import { useCallback, useContext } from 'react'
 import { SendNFTsButton, SendTokensButton, CustomTransactionButton } from '@/components/tx-flow/common/TxButton'
-import { Container, Grid, Paper, SvgIcon, Typography } from '@mui/material'
+import BatchTransactions from '../BatchTransactions'
+import { SignedFiles } from '@/components/transactions/SignedFiles'
+import { Button, Container, Grid, Paper, SvgIcon, Typography } from '@mui/material'
 import { TxModalContext } from '../../'
 import TokenTransferFlow from '../TokenTransfer'
 import CustomTransactionFlow from '../CustomTransaction'
@@ -62,6 +64,10 @@ const NewTxFlow = () => {
               </Typography>
 
               <CustomTransactionButton onClick={onCustomClick} />
+              <Button variant="outlined" fullWidth onClick={() => setTxFlow(<BatchTransactions />)}>
+                Batch transactions
+              </Button>
+              <SignedFiles />
             </Grid>
           </Grid>
         </Grid>

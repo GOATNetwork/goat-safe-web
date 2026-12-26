@@ -21,7 +21,6 @@ import {
 import { InfoDetails } from '@/components/transactions/InfoDetails'
 import EthHashInfo from '@/components/common/EthHashInfo'
 import css from './styles.module.css'
-import TxShareLink from '../TxShareLink'
 import { ErrorBoundary } from '@sentry/react'
 import ExecuteTxButton from '@/components/transactions/ExecuteTxButton'
 import SignTxButton from '@/components/transactions/SignTxButton'
@@ -62,13 +61,12 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
     <>
       {/* /Details */}
       <div className={`${css.details} ${isUnsigned ? css.noSigners : ''}`}>
-        {safeTx && txDetails.txData && (
-          <div className={css.shareLink}>
-            <TxShareLink safeTx={safeTx} />
-          </div>
-        )}
-
         <div className={css.txData}>
+          {txDetails.verificationError && (
+            <Box p={2} color="error.main" role="alert">
+              Signatures not counted. {txDetails.verificationError}. Refresh to verify again.
+            </Box>
+          )}
           {isQueue && safeTx && txDetails.txData && !isUnsigned && (
             <Box p={2}>
               <SignedFiles tx={safeTx} />

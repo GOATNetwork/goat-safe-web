@@ -1,6 +1,9 @@
 import { Contract, type providers } from 'ethers'
 
+import type { DraftVersion } from './batch/draft'
+
 export type PendingApproval = {
+  draft?: DraftVersion
   owner: string
   txHash: string
   sender?: string

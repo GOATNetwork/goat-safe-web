@@ -55,8 +55,9 @@ const SafeImprint = () => (
     <Typography mb={2}>
       Pursuant to Section 5 of the GNU General Public License v3.0, notice is hereby given that this software was
       modified in 2026 to support GOAT Network Mainnet (Chain ID: 2345), Safe v1.5.0 &amp; v1.4.1 canonical contract
-      deployments, EIP-1271 dynamic contract signature merging in Smart Links, and GOAT Safe branding. Complete
-      corresponding source code is publicly available at{' '}
+      deployments, EIP-1271 dynamic contract signature merging in Smart Links, and GOAT Safe branding. On 2026-12-26
+      GOAT Safe added native transaction batches, Transaction Builder JSON import and export, signed file sharing and
+      checks for Safe execution results. The project source code is available at{' '}
       <Link href={REPO_URL} passHref legacyBehavior>
         <MUILink target="_blank" rel="noreferrer">
           {REPO_URL}

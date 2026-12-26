@@ -66,7 +66,11 @@ describe('useApprovalInfos', () => {
     }
 
     await waitFor(() => {
-      expect(result.current).toEqual([[mockApproval], undefined, false])
+      expect(result.current).toEqual([
+        [expect.objectContaining({ ...mockApproval, txIndex: 0, callId: expect.any(String) })],
+        undefined,
+        false,
+      ])
     })
   })
 
@@ -91,7 +95,11 @@ describe('useApprovalInfos', () => {
     }
 
     await waitFor(() => {
-      expect(result.current).toEqual([[mockApproval], undefined, false])
+      expect(result.current).toEqual([
+        [expect.objectContaining({ ...mockApproval, txIndex: 0, callId: expect.any(String) })],
+        undefined,
+        false,
+      ])
     })
   })
 
@@ -131,7 +139,11 @@ describe('useApprovalInfos', () => {
     }
 
     await waitFor(() => {
-      expect(result.current).toEqual([[mockApproval], undefined, false])
+      expect(result.current).toEqual([
+        [expect.objectContaining({ ...mockApproval, txIndex: 0, callId: expect.any(String) })],
+        undefined,
+        false,
+      ])
     })
   })
 
@@ -166,7 +178,11 @@ describe('useApprovalInfos', () => {
     }
 
     await waitFor(() => {
-      expect(result.current).toEqual([[mockApproval], undefined, false])
+      expect(result.current).toEqual([
+        [expect.objectContaining({ ...mockApproval, txIndex: 0, callId: expect.any(String) })],
+        undefined,
+        false,
+      ])
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })
   })

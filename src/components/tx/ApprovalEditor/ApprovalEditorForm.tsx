@@ -45,7 +45,7 @@ export const ApprovalEditorForm = ({
       <List className={css.approvalsList}>
         {approvalInfos.map((tx, idx) => (
           <ListItem
-            key={tx.tokenAddress + tx.spender}
+            key={tx.callId ?? idx}
             className={BigNumber.from(0).eq(tx.amount) ? css.zeroValueApproval : undefined}
             disablePadding
             data-testid="approval-item"

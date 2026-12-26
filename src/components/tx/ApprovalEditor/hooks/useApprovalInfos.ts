@@ -9,6 +9,8 @@ import { PSEUDO_APPROVAL_VALUES } from '../utils/approvals'
 import { useMemo } from 'react'
 
 export type ApprovalInfo = {
+  txIndex?: number
+  callId?: string
   tokenInfo: (Omit<TokenInfo, 'logoUri' | 'name'> & { logoUri?: string }) | undefined
   tokenAddress: string
   spender: any
@@ -27,7 +29,9 @@ export const useApprovalInfos = (
     if (!safeTransaction) return
 
     return ApprovalModuleInstance.scanTransaction({ safeTransaction })
-  }, [safeTransaction])
+    // The SDK also supports in-place calldata changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeTransaction, safeTransaction?.data.data, safeTransaction?.data.to])
 
   const hasApprovalSignatures = !!approvals && !!approvals.payload && approvals.payload.length > 0
 
@@ -54,8 +58,8 @@ export const useApprovalInfos = (
       )
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasApprovalSignatures, balances.length],
-    false, // Do not clear data on balance updates
+    [hasApprovalSignatures, balances.length, approvals],
+    true,
   )
 
   return [hasApprovalSignatures ? approvalInfos : [], error, loading]

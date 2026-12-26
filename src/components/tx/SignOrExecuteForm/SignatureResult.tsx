@@ -1,7 +1,7 @@
 import { Alert, Button, Stack, Typography } from '@mui/material'
 import { useContext, useMemo } from 'react'
 import { TxModalContext } from '@/components/tx-flow'
-import { SignedFiles } from '@/components/transactions/SignedFiles'
+import { SignedFileActions } from '@/components/transactions/SignedFiles'
 import { useAppSelector } from '@/store'
 import { EternalSafeTransaction } from '@/store/addedTxsSlice'
 import useSafeInfo from '@/hooks/useSafeInfo'
@@ -14,7 +14,14 @@ export const SignatureResult = ({ result }: { result: SignatureSubmission }) => 
   const record = useAppSelector((state) => state.addedTxs[safe.chainId]?.[safeAddress]?.[hash])
   const tx = useMemo(
     () =>
-      record && new EternalSafeTransaction(record.data, record.signatures, record.timestamp, record.contractSignatures),
+      record &&
+      new EternalSafeTransaction(
+        record.data,
+        record.signatures,
+        record.timestamp,
+        record.contractSignatures,
+        record.signatureTypes,
+      ),
     [record],
   )
   const approval = record?.approvals?.[result.owner.toLowerCase()]
@@ -23,6 +30,9 @@ export const SignatureResult = ({ result }: { result: SignatureSubmission }) => 
   return (
     <Stack spacing={2} p={3} sx={{ overflowWrap: 'anywhere' }}>
       <Typography variant="h4">{pending ? 'Waiting for on-chain approval' : 'Transaction signatures'}</Typography>
+      {result.draftRetained && (
+        <Alert severity="info">Draft retained. Check the latest version before clearing it.</Alert>
+      )}
       {!result.persisted && <Alert severity="warning">Could not save to this device. Keep this page open.</Alert>}
       {approval && (
         <Typography>
@@ -40,7 +50,16 @@ export const SignatureResult = ({ result }: { result: SignatureSubmission }) => 
               : 'Review and execute from the queue or send this file to the executor.'}{' '}
             This queue does not sync automatically.
           </Typography>
-          <SignedFiles tx={tx} />
+          {missing > 0 && (
+            <Typography variant="body2">
+              Owners without a signature in this queue:{' '}
+              {safe.owners
+                .filter(({ value }) => !tx.signatures.has(value.toLowerCase()))
+                .map((o) => o.value)
+                .join(', ')}
+            </Typography>
+          )}
+          <SignedFileActions tx={tx} hash={hash} />
         </>
       )}
       <Button onClick={() => setTxFlow(undefined)}>Close</Button>

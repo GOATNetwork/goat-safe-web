@@ -1,4 +1,7 @@
 import { type ReactElement, type ReactNode, useState, useContext, useCallback } from 'react'
+import { useFinalReview } from './useFinalReview'
+import type { Draft } from '@/services/tx/batch/draft'
+import type { Preimage } from '@/services/tx/batch/calls'
 import madProps from '@/utils/mad-props'
 import DecodedTx from '../DecodedTx'
 import ExecuteCheckbox from '../ExecuteCheckbox'
@@ -24,6 +27,9 @@ import type { TransactionDetails } from '@safe-global/safe-gateway-typescript-sd
 export type SubmitCallback = (txId: string, isExecuted?: boolean) => void | Promise<void>
 
 export type SignOrExecuteProps = {
+  draft?: Draft
+  preimage?: Preimage
+  beforeSubmit?: () => void | Promise<void>
   txId?: string
   onSubmit?: SubmitCallback
   children?: ReactNode
@@ -52,6 +58,12 @@ export const SignOrExecuteForm = ({
 }): ReactElement => {
   const { transactionExecution } = useAppSelector(selectSettings)
   const [shouldExecute, setShouldExecute] = useState<boolean>(transactionExecution)
+  const review = useFinalReview(chainId, safeTx, props)
+  const submission = {
+    ...props,
+    beforeSubmit: review.validate,
+    disableSubmit: props.disableSubmit || review.blocked || !!safeTxError,
+  }
   const isCreation = !props.txId
   const isNewExecutableTx = useImmediatelyExecutable() && isCreation
   const isCorrectNonce = useValidateNonce(safeTx)
@@ -75,9 +87,10 @@ export const SignOrExecuteForm = ({
         {props.children}
 
         <ErrorBoundary fallback={<div>Error parsing data</div>}>
-          <ApprovalEditor safeTransaction={safeTx} />
+          {!props.draft && <ApprovalEditor safeTransaction={safeTx} />}
         </ErrorBoundary>
 
+        {review.content}
         <DecodedTx
           tx={safeTx}
           txDetails={txDetails}
@@ -112,7 +125,7 @@ export const SignOrExecuteForm = ({
 
         {willExecute ? (
           <ExecuteForm
-            {...props}
+            {...submission}
             safeTx={safeTx}
             isCreation={isCreation}
             onSubmit={onFormSubmit}
@@ -120,7 +133,7 @@ export const SignOrExecuteForm = ({
           />
         ) : (
           <SignForm
-            {...props}
+            {...submission}
             safeTx={safeTx}
             isBatchable={isBatchable}
             isCreation={isCreation}

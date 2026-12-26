@@ -1,4 +1,11 @@
-import { useMemo, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/router'
+import { utils } from 'ethers'
+import { readJSON } from '@/services/tx/batch/builder'
+import { saveMessage } from '@/services/tx/batch/messages'
+import { encodeTransactionMagicLink } from '@/services/tx/txMagicLink'
+import { CallList } from '@/components/tx-flow/flows/BatchTransactions/CallList'
+import { AppRoutes } from '@/config/routes'
 import {
   Alert,
   Box,
@@ -25,6 +32,7 @@ import {
   prepareSignedFile,
   parseSignedFile,
   mergeSignedFiles,
+  signatureConflicts,
 } from '@/services/tx/signedFiles'
 import { asError } from '@/services/exceptions/utils'
 
@@ -32,7 +40,31 @@ type Preview = Awaited<ReturnType<typeof prepareSignedFile>>
 
 const ExportActions = ({ preview }: { preview: Preview }) => {
   const [notice, setNotice] = useState('')
-  const [manualCopy, setManualCopy] = useState(false)
+  const [manualCopy, setManualCopy] = useState('')
+  const safe = utils.getAddress(preview.scope.safeAddress)
+  const url = preview.preimage
+    ? ''
+    : location.origin +
+      AppRoutes.transactions.tx +
+      '/?safe=goat:' +
+      safe +
+      '&tx=' +
+      encodeTransactionMagicLink({
+        data: preview.verified.data,
+        signatures: preview.verified.signatures,
+      } as SafeTransaction)
+  const instructions =
+    'GOAT Mainnet (2345) | Safe ' +
+    safe +
+    ' | Nonce ' +
+    preview.verified.data.nonce +
+    ' | SafeTxHash ' +
+    preview.hash +
+    ' | ' +
+    preview.verified.signatures.size +
+    ' of ' +
+    preview.threshold +
+    '. Open your trusted GOAT Safe site → Queue → Import signed files. Verify the Safe, hash and calls before signing. Send back the updated file or execute as agreed.'
   const file = useMemo(() => {
     try {
       return new File([preview.text], preview.name, { type: 'application/json' })
@@ -65,13 +97,13 @@ const ExportActions = ({ preview }: { preview: Preview }) => {
       setNotice('Download is unavailable. Use Copy signed JSON.')
     }
   }
-  const copy = async () => {
+  const copy = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(preview.text)
-      setNotice('Signed JSON copied. Send it only to a trusted recipient.')
+      await navigator.clipboard.writeText(text)
+      setNotice('Copied. Send only to a trusted recipient.')
     } catch {
-      setManualCopy(true)
-      setNotice('Select and copy the complete JSON below.')
+      setManualCopy(text)
+      setNotice('Select and copy the text below.')
     }
   }
   return (
@@ -91,19 +123,53 @@ const ExportActions = ({ preview }: { preview: Preview }) => {
       <Button variant="outlined" onClick={download}>
         Download signed JSON
       </Button>
-      <Button onClick={copy}>Copy signed JSON</Button>
+      <Button onClick={() => copy(preview.text)}>Copy signed JSON</Button>
+      <Button onClick={() => copy(instructions)}>Copy instructions</Button>
+      {url && url.length <= 8192 && (
+        <Button variant={url.length <= 2000 ? 'outlined' : 'text'} onClick={() => copy(url)}>
+          Copy Smart Link
+        </Button>
+      )}
+      {url.length > 2000 && <Alert severity="warning">This link may be truncated. Send the signed file instead.</Alert>}
+      <Typography variant="body2">
+        Deleting a file cannot revoke a signature. Check the recipient before sharing.
+      </Typography>
       {notice && <Typography role="status">{notice}</Typography>}
       {manualCopy && (
         <TextField
           multiline
           rows={4}
-          value={preview.text}
+          value={manualCopy}
           inputProps={{ readOnly: true }}
           onFocus={(event) => event.target.select()}
         />
       )}
     </Stack>
   )
+}
+
+export const SignedFileActions = ({ tx, hash }: { tx: SafeTransaction; hash: string }) => {
+  const {
+    safe: { chainId },
+    safeAddress,
+  } = useSafeInfo()
+  const provider = useWeb3ReadOnly()
+  const [attempt, retry] = useState(0)
+  const [result, problem, loading] = useAsync(async () => {
+    if (!provider) throw new Error('Waiting for GOAT RPC')
+    const preview = await prepareSignedFile(provider, { chainId, safeAddress }, tx)
+    if (preview.hash.toLowerCase() !== hash.toLowerCase()) throw new Error('The transaction hash has changed.')
+    return { tx, preview }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tx, provider, chainId, safeAddress, hash, attempt])
+  if (loading) return <Typography role="status">Checking signatures before sharing…</Typography>
+  if (problem || !result || result.tx !== tx)
+    return (
+      <Alert severity="warning" action={<Button onClick={() => retry((v) => v + 1)}>Retry</Button>}>
+        {problem?.message || 'Check signatures before sharing.'}
+      </Alert>
+    )
+  return <ExportActions preview={result.preview} />
 }
 
 const PreviewDetails = ({ preview }: { preview: Preview }) => {
@@ -129,214 +195,498 @@ const PreviewDetails = ({ preview }: { preview: Preview }) => {
         <summary>Transaction and gas parameters</summary>
         <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(data, null, 2)}</pre>
       </details>
-      {calls.map((call, i) => (
-        <Box key={i}>
-          <strong>#{i + 1}</strong> {call.to} · {call.value} wei
-          {call.data !== '0x' && (
-            <details>
-              <summary>Raw call {call.data.slice(0, 10)}</summary>
-              {call.data}
-            </details>
-          )}
-        </Box>
-      ))}
+      {preview.preimage ? (
+        <Alert severity="warning">This file includes the original message. {JSON.stringify(preview.preimage)}</Alert>
+      ) : (
+        <CallList safe={preview.scope.safeAddress} calls={calls} />
+      )}
     </Stack>
   )
 }
 
-const SignedFileDialog = ({
-  tx,
+type Attachment = { name: string; text: string; problem?: string }
+type Parsed = ReturnType<typeof parseSignedFile>
+let welcomeFiles: Attachment[] | undefined
+const readFiles = async (files: File[]) => {
+  const result: Attachment[] = []
+  for (const file of files) {
+    try {
+      if (file.size > FILE_LIMIT) throw new Error('File exceeds 1 MiB')
+      result.push({ name: file.name, text: await file.text() })
+    } catch (e) {
+      result.push({ name: file.name, text: '', problem: asError(e).message })
+    }
+  }
+  return result
+}
+export function WelcomeSignedFiles() {
+  const router = useRouter()
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [address, setAddress] = useState('')
+  const [error, setError] = useState('')
+  const load = async (input: File[]) => {
+    setError('')
+    try {
+      if (!input.length) return
+      const attachments = await readFiles(input)
+      const { safeAddress, chainId } = readJSON(attachments[0].text) as Preview['scope']
+      parseSignedFile(attachments[0].text, { chainId, safeAddress })
+      setFiles(attachments)
+      setAddress(utils.getAddress(safeAddress))
+    } catch (e) {
+      setError(asError(e).message)
+    }
+  }
+  return (
+    <Box my={2}>
+      <Button component="label" variant="outlined">
+        Import signed files
+        <input
+          hidden
+          type="file"
+          multiple
+          onChange={(e) => {
+            void load(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
+      </Button>
+      {error && <Alert severity="error">{error}</Alert>}
+      <Dialog open={!!address} onClose={() => setAddress('')}>
+        <DialogTitle>Open Safe on GOAT 2345?</DialogTitle>
+        <DialogContent sx={{ overflowWrap: 'anywhere' }}>
+          {address}
+          <Typography>
+            Verify the address before opening the queue. You will review the files before merging.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAddress('')}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              welcomeFiles = files
+              void router.push({ pathname: AppRoutes.transactions.queue, query: { safe: 'goat:' + address } })
+            }}
+          >
+            Open and review
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  )
+}
+
+function ImportGroup({
+  items,
+  scope,
   close,
+  nonceConflict,
+  remove,
+}: {
+  items: { file: Attachment; parsed: Parsed }[]
+  scope: Preview['scope']
+  close: () => void
+  nonceConflict: boolean
+  remove: (file: Attachment) => void
+}) {
+  const { chainId, safeAddress } = scope
+  const { hash } = items[0].parsed
+  const provider = useWeb3ReadOnly()
+  const dispatch = useAppDispatch()
+  const records = useAppSelector((s) => s.addedTxs[chainId]?.[safeAddress])
+  const record = records?.[hash]
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [done, setDone] = useState<typeof items>()
+  const [choices, setChoices] = useState<Record<string, string>>({})
+  const current = useRef<typeof items>()
+  useEffect(() => {
+    current.current = items
+    return () => {
+      current.current = undefined
+    }
+  }, [items])
+  const prepare = async () => {
+    if (!provider) throw new Error('Waiting for GOAT RPC. Signatures have not been verified.')
+    const local =
+      record &&
+      new EternalSafeTransaction(
+        record.data,
+        record.signatures,
+        record.timestamp,
+        record.contractSignatures,
+        record.signatureTypes,
+      )
+    const valid: typeof items = []
+    const errors = new Map<Attachment, string>()
+    for (const { file, parsed } of items) {
+      try {
+        await mergeSignedFiles(provider, scope, [file.text])
+        valid.push({ file, parsed })
+      } catch (e) {
+        errors.set(file, asError(e).message)
+      }
+    }
+    const conflicts = signatureConflicts(
+      valid.map((f) => f.parsed.tx),
+      local,
+    )
+    const unresolved = conflicts.some(({ owner, options, keep }) => !keep && !options.has(choices[owner]))
+    const preview =
+      valid.length && !unresolved
+        ? await mergeSignedFiles(
+            provider,
+            scope,
+            valid.map((f) => f.file.text),
+            local,
+            choices,
+          )
+        : undefined
+    return { preview, errors, items, record, valid, conflicts, choices }
+  }
+  // An explicit retry also re-reads the chain state.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const [result, problem, loading] = useAsync(prepare, [items, record, provider, scope, retry, choices])
+  const preview =
+    result?.items === items && result.record === record && result.choices === choices ? result.preview : undefined
+  const commit = async () => {
+    if (!preview || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const { preview: fresh, errors } = await prepare()
+      if (current.current !== items) return
+      if (
+        !fresh ||
+        fresh.text !== preview.text ||
+        fresh.nonce !== preview.nonce ||
+        fresh.threshold !== preview.threshold ||
+        errors.size !== result?.errors.size
+      )
+        throw new Error('State changed. Verify again before merging.')
+      dispatch((save, getState) => {
+        if (getState().addedTxs[chainId]?.[safeAddress]?.[hash] !== record)
+          throw new Error('Queue changed. Refresh the preview.')
+        if (fresh.preimage && !saveMessage(scope, hash, fresh.preimage))
+          throw new Error('Unable to save the original message.')
+        save(addOrUpdateTx({ chainId, safeAddress, txKey: hash, tx: fresh.verified }))
+      })
+      const saved = localStorageService.getItem<AddedTxsState>('addedTxs')?.[chainId]?.[safeAddress]?.[hash]
+      if (!saved || Array.from(fresh.verified.signatures).some(([owner, sig]) => saved.signatures[owner] !== sig.data))
+        throw new Error('Merged in memory only. Keep the original files and check device storage.')
+      if (!errors.size) close()
+      else setDone(items)
+    } catch (e) {
+      setError(asError(e).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const included = new Set(Object.keys(record?.signatures ?? {}).map((k) => k.toLowerCase()))
+  return (
+    <Stack spacing={1.5} sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
+      {nonceConflict && (
+        <Alert severity="error">
+          Different transactions use this nonce. Verify the hash and choose the intended transaction.
+        </Alert>
+      )}
+      {items.map(({ file, parsed }, i) => {
+        const signers = Array.from(parsed.tx.signatures.keys())
+        const failed = result?.errors.get(file)
+        const duplicates = signers.filter((s) => included.has(s)).length
+        if (!failed) signers.forEach((s) => included.add(s))
+        return (
+          <Box key={i}>
+            <Typography variant="body2">
+              {file.name} ·{' '}
+              {failed
+                ? 'Excluded'
+                : preview
+                ? signers.length - duplicates + ' new, ' + duplicates + ' repeated'
+                : 'Unverified'}
+            </Typography>
+            {failed && <Alert severity="error">{failed}</Alert>}
+            <Button size="small" disabled={busy} onClick={() => remove(file)}>
+              Remove file {i + 1}
+            </Button>
+          </Box>
+        )
+      })}
+      {!loading &&
+        result?.items === items &&
+        result.conflicts.map(({ owner, keep, options }) => (
+          <Alert key={owner} severity="warning" sx={{ overflowWrap: 'anywhere' }}>
+            Different signatures for {owner}.{' '}
+            {keep ? 'The saved signature takes priority after verification.' : 'Choose one signature to verify again.'}
+            {!keep &&
+              Array.from(options, ([key, indices]) => (
+                <Button
+                  key={key}
+                  disabled={busy}
+                  variant={choices[owner] === key ? 'contained' : 'outlined'}
+                  onClick={() => {
+                    setError('')
+                    setChoices((previous) => ({ ...previous, [owner]: key }))
+                  }}
+                >
+                  {indices
+                    .map((i) => 'File ' + (items.indexOf(result.valid[i]) + 1) + ' · ' + result.valid[i].file.name)
+                    .join(', ')}{' '}
+                  · {key.split('-')[0]} · {key.slice(-8)}
+                </Button>
+              ))}
+          </Alert>
+        ))}
+      {problem && <Alert severity="error">{problem.message}</Alert>}
+      {error && <Alert severity="error">{error}</Alert>}
+      {loading ? (
+        <Typography role="status">Checking transaction and signatures…</Typography>
+      ) : preview ? (
+        <>
+          <PreviewDetails preview={preview} />
+          <Typography>
+            Previously saved · {Object.keys(record?.signatures ?? {}).length} · Still needed ·{' '}
+            {Math.max(0, preview.threshold - preview.verified.signatures.size)}
+          </Typography>
+        </>
+      ) : (
+        <>
+          <Typography>Unverified preview · No signatures counted · {hash}</Typography>
+          <CallList calls={items[0].parsed.calls} safe={safeAddress} />
+        </>
+      )}
+      {(error || problem || !!result?.errors.size) && (
+        <Button
+          onClick={() => {
+            setRetry((n) => n + 1)
+            setError('')
+          }}
+        >
+          Verify again
+        </Button>
+      )}
+      {done === items && (
+        <Alert severity="success">Verified signatures saved. Review remaining files separately.</Alert>
+      )}
+      <Button variant="contained" disabled={!preview || loading || busy || !!error || done === items} onClick={commit}>
+        Review &amp; merge
+      </Button>
+    </Stack>
+  )
+}
+
+export function SignedFileDialog({
+  tx,
   expectedHash,
+  initial = [],
+  close,
 }: {
   tx?: SafeTransaction
-  close: () => void
   expectedHash?: string
-}) => {
+  initial?: Attachment[]
+  close: () => void
+}) {
   const {
     safe: { chainId },
     safeAddress,
   } = useSafeInfo()
   const provider = useWeb3ReadOnly()
-  const dispatch = useAppDispatch()
-  const records = useAppSelector((state) => state.addedTxs[chainId]?.[safeAddress])
-  const [texts, setTexts] = useState<string[]>([])
-  const [paste, setPaste] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const scope = useMemo(() => ({ chainId, safeAddress }), [chainId, safeAddress])
-  const prepare = useCallback(async () => {
-    if (!provider) throw new Error('Waiting for a connection to GOAT')
-    if (tx) return prepareSignedFile(provider, scope, tx)
-    if (!texts.length) return
-    const { hash } = parseSignedFile(texts[0], scope)
-    if (expectedHash && expectedHash.toLowerCase() !== hash) throw new Error('This file belongs to another transaction')
-    const record = records?.[hash]
-    const local =
-      record && new EternalSafeTransaction(record.data, record.signatures, record.timestamp, record.contractSignatures)
-    return mergeSignedFiles(provider, scope, texts, local)
-  }, [provider, scope, tx, texts, expectedHash, records])
-  const [result, previewError, loading] = useAsync(async () => {
-    const preview = await prepare()
-    return { preview, scope, texts, tx, records }
-  }, [scope, tx, texts, records, prepare])
-  const preview =
-    result?.scope === scope && result.texts === texts && result.tx === tx && result.records === records
-      ? result.preview
-      : undefined
-
-  const load = async (files: File[]) => {
-    setError('')
+  const [files, setFiles] = useState(initial)
+  const [paste, setPaste] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [checkAgain, retry] = useState(0)
+  const [preview, problem, loading] = useAsync(async () => {
+    if (!tx) return
+    if (!provider) throw new Error('Waiting for GOAT RPC')
+    return prepareSignedFile(provider, scope, tx)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tx, provider, scope, checkAgain])
+  const { groups, errors } = useMemo(() => {
+    const groups = new Map<string, { file: Attachment; parsed: Parsed }[]>()
+    const errors: Attachment[] = []
+    for (const file of files) {
+      try {
+        if (file.problem) throw new Error(file.problem)
+        const parsed = parseSignedFile(file.text, scope)
+        if (expectedHash && parsed.hash !== expectedHash.toLowerCase())
+          throw new Error('This file belongs to a different transaction')
+        const group = groups.get(parsed.hash) ?? []
+        group.push({ file, parsed })
+        groups.set(parsed.hash, group)
+      } catch (e) {
+        errors.push({ ...file, problem: asError(e).message })
+      }
+    }
+    return { groups, errors }
+  }, [scope, files, expectedHash])
+  const remove = (f: Attachment) => setFiles((prev) => prev.filter((file) => file !== f))
+  const add = async (input: File[]) => {
     setBusy(true)
     try {
-      const added: string[] = []
-      for (const file of files) {
-        if (file.size > FILE_LIMIT) throw new Error('File exceeds 1 MiB')
-        added.push(await file.text())
-      }
-      setTexts((prev) => [...prev, ...added])
-    } catch (err) {
-      setError(asError(err).message)
+      const loaded = await readFiles(input)
+      setFiles((prev) => [...prev, ...loaded])
     } finally {
       setBusy(false)
     }
   }
-  const commit = async () => {
-    if (!preview || busy || tx) return
-    setBusy(true)
-    try {
-      const fresh = await prepare()
-      if (
-        !fresh ||
-        fresh.text !== preview.text ||
-        fresh.threshold !== preview.threshold ||
-        fresh.nonce !== preview.nonce
-      ) {
-        throw new Error('Transaction state changed. Reopen the preview.')
-      }
-      dispatch((save, getState) => {
-        if (getState().addedTxs[chainId]?.[safeAddress]?.[fresh.hash] !== records?.[fresh.hash]) {
-          throw new Error('Your queue changed during verification. Reopen the preview.')
-        }
-        save(addOrUpdateTx({ chainId, safeAddress, txKey: fresh.hash, tx: fresh.verified }))
-      })
-      const saved = localStorageService.getItem<AddedTxsState>('addedTxs')?.[chainId]?.[safeAddress]?.[fresh.hash]
-      if (
-        !saved ||
-        Array.from(fresh.verified.signatures).some(([owner, sig]) => saved.signatures[owner] !== sig.data)
-      ) {
-        throw new Error('Merged in memory only. Keep the original files and check device storage.')
-      }
-      close()
-    } catch (err) {
-      setError(asError(err).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const records = useAppSelector((s) => s.addedTxs[chainId]?.[safeAddress])
   return (
-    <Dialog open fullWidth onClose={busy ? undefined : close}>
+    <Dialog open fullWidth onClose={close}>
       <DialogTitle>{tx ? 'Share signed file' : 'Import signed files'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
           <Typography>
             GOAT {chainId} · Safe {safeAddress}
           </Typography>
-          {!tx && (
-            <Stack
-              spacing={1}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault()
-                if (!busy) void load(Array.from(e.dataTransfer.files))
-              }}
-            >
-              <Typography>
-                Drop or choose files for one transaction. Review each call before merging. This does not sign or
-                execute.
-              </Typography>
-              <Button component="label" variant="outlined" disabled={busy}>
-                {texts.length ? 'Add more files' : 'Choose signed files'}
-                <input
-                  type="file"
-                  multiple
-                  hidden
-                  disabled={busy}
-                  onChange={(event) => {
-                    const files = Array.from(event.target.files ?? [])
-                    event.target.value = ''
-                    void load(files)
-                  }}
-                />
-              </Button>
-              <TextField
-                label="Paste signed JSON"
-                multiline
-                maxRows={4}
-                value={paste}
-                onChange={(event) => setPaste(event.target.value)}
-              />
-              <Button
-                disabled={busy || !paste.trim()}
-                onClick={() => {
-                  setError('')
-                  setTexts([...texts, paste])
-                  setPaste('')
+          {tx ? (
+            <>
+              {problem && (
+                <Alert severity="error">
+                  {problem.message}
+                  <Button onClick={() => retry((n) => n + 1)}>Retry</Button>
+                </Alert>
+              )}
+              {loading ? (
+                <Typography>Verifying signatures…</Typography>
+              ) : (
+                preview && (
+                  <>
+                    <ExportActions preview={preview} />
+                    <PreviewDetails preview={preview} />
+                  </>
+                )
+              )}
+            </>
+          ) : (
+            <>
+              <Stack
+                spacing={1}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (!busy) void add(Array.from(e.dataTransfer.files))
                 }}
               >
-                Add pasted JSON
-              </Button>
-              {texts.map((_, i) => (
+                <Typography>
+                  Choose or drop one or more files. Review each transaction separately. Importing does not sign or
+                  execute.
+                </Typography>
+                <Button component="label" variant="outlined" disabled={busy}>
+                  {files.length ? 'Add more files' : 'Choose signed files'}
+                  <input
+                    type="file"
+                    multiple
+                    hidden
+                    disabled={busy}
+                    onChange={(e) => {
+                      void add(Array.from(e.target.files ?? []))
+                      e.target.value = ''
+                    }}
+                  />
+                </Button>
+                <TextField
+                  label="Paste signed JSON"
+                  multiline
+                  maxRows={4}
+                  value={paste}
+                  onChange={(e) => setPaste(e.target.value)}
+                />
                 <Button
-                  key={i}
-                  disabled={busy}
+                  disabled={busy || !paste.trim()}
                   onClick={() => {
-                    setError('')
-                    setTexts(texts.filter((_, j) => i !== j))
+                    setFiles([...files, { name: 'Pasted JSON', text: paste }])
+                    setPaste('')
                   }}
                 >
-                  Remove file {i + 1}
+                  Add pasted JSON
                 </Button>
+              </Stack>
+              {errors.map((file, i) => (
+                <Alert
+                  key={i}
+                  severity="error"
+                  onClose={() => setFiles(files.filter((f) => f.name !== file.name || f.text !== file.text))}
+                >
+                  {file.name} · {file.problem}
+                </Alert>
               ))}
-            </Stack>
+              {Array.from(groups, ([hash, items]) => {
+                const nonce = items[0].parsed.tx.data.nonce
+                const conflict =
+                  Array.from(groups).some(([k, other]) => k !== hash && other[0].parsed.tx.data.nonce === nonce) ||
+                  Object.entries(records ?? {}).some(([k, r]) => k !== hash && r.data.nonce === nonce)
+                return (
+                  <ImportGroup
+                    key={hash}
+                    scope={scope}
+                    items={items}
+                    nonceConflict={conflict}
+                    remove={remove}
+                    close={() => {
+                      if (groups.size === 1 && !errors.length && !paste) close()
+                      else setFiles((prev) => prev.filter((f) => !items.some((item) => item.file === f)))
+                    }}
+                  />
+                )
+              })}
+            </>
           )}
-          {(busy || loading) && <Typography role="status">Checking transaction and signatures…</Typography>}
-          {(error || previewError) && <Alert severity="error">{error || previewError?.message}</Alert>}
-          {preview && tx && <ExportActions preview={preview} />}
-          {preview && <PreviewDetails preview={preview} />}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={close}>
-          Close
-        </Button>
-        {!tx && (
-          <Button variant="contained" disabled={!preview || busy || loading || !!error || !!paste} onClick={commit}>
-            Review &amp; merge
-          </Button>
-        )}
+        <Button onClick={close}>Close</Button>
       </DialogActions>
     </Dialog>
   )
 }
 
-export const SignedFiles = ({ tx, expectedHash }: { tx?: SafeTransaction; expectedHash?: string }) => {
+export const SignedFiles = ({
+  tx,
+  expectedHash,
+  receive = false,
+}: {
+  tx?: SafeTransaction
+  expectedHash?: string
+  receive?: boolean
+}) => {
   const [open, setOpen] = useState(false)
+  const [initial, setInitial] = useState<Attachment[]>()
   const { safe, safeAddress } = useSafeInfo()
+  useEffect(() => {
+    if (receive && welcomeFiles && safeAddress) {
+      setInitial(welcomeFiles)
+      welcomeFiles = undefined
+      setOpen(true)
+    }
+  }, [receive, safeAddress])
   if (!safeAddress || safe.chainId !== GOAT_MAINNET_CHAIN_ID) return null
   return (
     <>
       <Button
         variant="outlined"
         size="small"
-        onClick={(event) => {
-          event.stopPropagation()
+        onClick={(e) => {
+          e.stopPropagation()
           setOpen(true)
         }}
       >
         {tx ? 'Share signed file' : 'Import signed files'}
       </Button>
-      {open && <SignedFileDialog key={safeAddress} tx={tx} expectedHash={expectedHash} close={() => setOpen(false)} />}
+      {open && (
+        <SignedFileDialog
+          key={safeAddress}
+          initial={initial}
+          tx={tx}
+          expectedHash={expectedHash}
+          close={() => {
+            setOpen(false)
+            setInitial(undefined)
+          }}
+        />
+      )}
     </>
   )
 }

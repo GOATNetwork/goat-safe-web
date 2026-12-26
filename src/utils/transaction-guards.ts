@@ -121,6 +121,7 @@ export const isTransactionListItem = (value: TransactionListItem | undefined): v
 export type TransactionDetails = Omit<OldTransactionDetails, 'detailedExecutionInfo'> & {
   detailedExecutionInfo: MultisigExecutionDetails
   contractSignatures?: Record<string, boolean>
+  verificationError?: string
 }
 
 export type DetailedTransaction = Transaction & {

@@ -19,14 +19,17 @@ export const getPreloadedState = <K extends keyof PreloadedRootState>(sliceNames
 
 export const persistState = <K extends keyof PreloadedRootState>(sliceNames: K[]): Middleware<{}, RootState> => {
   return (store) => (next) => (action) => {
+    const previous = store.getState()
     const result = next(action)
+    if (action.meta?.fromHydration) return result
 
     const state = store.getState()
 
     for (const sliceName of sliceNames) {
       const sliceState = state[sliceName]
+      if (previous[sliceName] === sliceState) continue
 
-      if (sliceState) {
+      if (sliceState != null) {
         local.setItem(sliceName, sliceState)
       } else {
         local.removeItem(sliceName)

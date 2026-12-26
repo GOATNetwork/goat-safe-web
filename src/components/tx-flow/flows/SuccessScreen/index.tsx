@@ -1,3 +1,5 @@
+import { Alert, Typography } from '@mui/material'
+import { readSubmission, unsavedSubmission, submissionEvent } from '@/services/tx/receipts'
 import StatusMessage from './StatusMessage'
 import StatusStepper from './StatusStepper'
 import { Button, Container, Divider, Paper } from '@mui/material'
@@ -19,7 +21,18 @@ const SuccessScreen = ({ txId }: { txId: string }) => {
   const { setTxFlow } = useContext(TxModalContext)
   const chain = useCurrentChain()
   const pendingTx = useAppSelector((state) => selectPendingTxById(state, txId))
-  const { safeAddress } = useSafeInfo()
+  const { safeAddress, safe } = useSafeInfo()
+  const [journal, setJournal] = useState(() => readSubmission(safe.chainId, txId))
+  useEffect(() => {
+    const refresh = () => setJournal(readSubmission(safe.chainId, txId))
+    refresh()
+    window.addEventListener(submissionEvent, refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener(submissionEvent, refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [safe.chainId, txId])
   const { txHash = '', status } = pendingTx || {}
   const txLink = chain && getTxLink(txId, chain, safeAddress)
 
@@ -54,10 +67,34 @@ const SuccessScreen = ({ txId }: { txId: string }) => {
       maxWidth={false}
     >
       <div className={css.row}>
-        <StatusMessage status={status} error={error} />
+        {journal ? (
+          <div style={{ overflowWrap: 'anywhere' }}>
+            <Typography variant="h4">
+              {
+                {
+                  pending: 'Broadcast. Waiting for on-chain confirmation',
+                  unverified: 'Mined. Safe execution still unverified',
+                  success: 'Safe execution succeeded',
+                  reverted: 'Transaction reverted',
+                  cancelled: 'Transaction cancelled',
+                  failure: 'Safe execution failed. Nonce consumed.',
+                }[journal.status]
+              }
+            </Typography>
+            <Typography>Transaction hash · {journal.hash}</Typography>
+            {journal.replacement && <Typography>Replacement · {journal.replacement}</Typography>}
+            {unsavedSubmission(safe.chainId, txId) && (
+              <Alert severity="warning">
+                Tracking could not be saved. Copy the hash above to verify the transaction on the explorer.
+              </Alert>
+            )}
+          </div>
+        ) : (
+          <StatusMessage status={status} error={error} />
+        )}
       </div>
 
-      {!error && (
+      {!error && !journal && (
         <>
           <Divider />
           <div className={css.row}>

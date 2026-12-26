@@ -1,3 +1,4 @@
+import { watchSubmission, readSubmission, pending } from '../receipts'
 import { sendExecution } from './sendExecution'
 import type { PreparedExecution } from '../txExecutionAdapter'
 import type { PendingApproval } from '../approval'
@@ -93,8 +94,9 @@ export const dispatchTxExecution = async (
 ): Promise<string> => {
   const eventParams = { txId }
 
-  // Execute the tx
-  let result: TransactionResult | undefined
+  const previous = readSubmission(chainId, txId)
+  if (previous && pending(previous)) throw new Error('An execution is already awaiting verification')
+  let result: Awaited<ReturnType<typeof sendExecution>>
   try {
     result = await sendExecution(safeTx, txOptions, onboard, { chainId, safeAddress }, reviewed)
     txDispatch(TxEvent.EXECUTING, eventParams)
@@ -102,30 +104,26 @@ export const dispatchTxExecution = async (
     txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(error) })
     throw error
   }
-
-  txDispatch(TxEvent.PROCESSING, { ...eventParams, txHash: result.hash })
-
-  // Asynchronously watch the tx to be mined/validated
-  result.transactionResponse
-    ?.wait()
-    .then((receipt) => {
-      if (didRevert(receipt)) {
-        txDispatch(TxEvent.REVERTED, { ...eventParams, error: new Error('Transaction reverted by EVM') })
-      } else {
-        txDispatch(TxEvent.PROCESSED, { ...eventParams, safeAddress })
-      }
-    })
-    .catch((err) => {
-      const error = err as EthersError
-
-      if (didReprice(error)) {
-        txDispatch(TxEvent.PROCESSED, { ...eventParams, safeAddress })
-      } else {
-        txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(error) })
-      }
-    })
-
-  return result.hash
+  const { hash, response, submittedBlock } = result
+  txDispatch(TxEvent.PROCESSING, { txId, txHash: hash })
+  watchSubmission(
+    {
+      txId,
+      chainId,
+      safeAddress,
+      version: reviewed?.version ?? '',
+      expected: reviewed?.hash ?? txId.split('_')[2],
+      hash,
+      sender: response.from || reviewed?.request.from || '',
+      nonce: response.nonce ?? undefined,
+      submittedBlock,
+      submittedAt: Date.now(),
+      status: 'pending',
+      draft: reviewed?.draft,
+    },
+    response,
+  )
+  return hash
 }
 
 export const dispatchBatchExecution = async (

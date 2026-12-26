@@ -1,3 +1,4 @@
+import type { DraftVersion } from './batch/draft'
 import type { BigNumber } from 'ethers'
 import { Contract, constants, type providers, utils } from 'ethers'
 import type { SafeSignature, SafeTransaction, SafeTransactionData } from '@safe-global/safe-core-sdk-types'
@@ -53,6 +54,8 @@ export const signatureType = (sig: SafeSignature) => {
 export type SafeScope = { chainId: string; safeAddress: string }
 
 export const verifySignatures = async (provider: providers.Provider, scope: SafeScope, tx: SafeTransaction) => {
+  if (tx instanceof EternalSafeTransaction && tx.invalidSignatures)
+    throw new Error('Duplicate or invalid stored signatures')
   const { chainId, safeAddress } = scope
   if (String((await provider.getNetwork()).chainId) !== chainId) throw new Error('Wrong RPC network')
   const safe = new Contract(safeAddress, safeABI, provider)
@@ -78,8 +81,20 @@ export const verifySignatures = async (provider: providers.Provider, scope: Safe
     if (key.toLowerCase() !== owner || !owners.includes(owner) || verified.signatures.has(owner)) {
       throw new Error('Unknown or duplicate Safe owner')
     }
-    const type = signatureType(signature)
     const bytes = signature.data.toLowerCase()
+    if (!/^0x([a-f0-9]{2})*$/.test(bytes)) throw new Error('Malformed signature')
+    // Old backups did not tag short ERC-1271 payloads. A contract owner
+    // must validate the original bytes, including when the last byte is 01.
+    const legacy = tx instanceof EternalSafeTransaction && tx.legacySigners.has(owner)
+    const approvedSlot = approved.includes(owner) && bytes === generatePreValidatedSignature(owner).data.toLowerCase()
+    const type =
+      legacy &&
+      !approvedSlot &&
+      !isDynamic(signature) &&
+      provider.getCode &&
+      (await provider.getCode(owner, blockTag)) !== '0x'
+        ? 'eip1271'
+        : signatureType(signature)
     const sig = new GoatSafeSignature(owner, bytes, type === 'eip1271')
     if (type === 'approved_hash') {
       if (!approved.includes(owner) || bytes !== generatePreValidatedSignature(owner).data.toLowerCase()) {
@@ -152,10 +167,12 @@ export const prepareExecution = async (
     signatureSet,
     request,
   ])
-  return { request, signers, snapshot, hash }
+  return { request, signers, snapshot, hash, version }
 }
 
-export type PreparedExecution = Awaited<ReturnType<typeof prepareExecution>>
+export type PreparedExecution = Awaited<ReturnType<typeof prepareExecution>> & {
+  draft?: DraftVersion
+}
 
 export const simulateExecution = async (
   provider: providers.Provider,

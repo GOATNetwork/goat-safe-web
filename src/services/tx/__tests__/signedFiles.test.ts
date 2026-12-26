@@ -4,7 +4,7 @@ import { generatePreValidatedSignature } from '@safe-global/protocol-kit/dist/sr
 import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
 import { addedTxsSlice, addOrUpdateTx, EternalSafeTransaction, updateApproval } from '@/store/addedTxsSlice'
 import { readApproval } from '../approval'
-import { mergeSignedFiles, parseSignedFile, prepareSignedFile, reviewCalls } from '../signedFiles'
+import { mergeSignedFiles, signatureConflicts, parseSignedFile, prepareSignedFile, reviewCalls } from '../signedFiles'
 import { prepareExecution, selectExecutionSignatures, simulateExecution } from '../txExecutionAdapter'
 import { purgeSmartLinks } from '../smartLinkCache'
 import { getMultiSendCallOnlyContractDeployment } from '@/services/contracts/deployments'
@@ -57,6 +57,7 @@ const rpc = (approved = 0, nonce = 3, status?: number, executable = true, versio
     getNetwork: async () => ({ chainId: Number(chainId) }),
     getBlockNumber: async () => 5,
     getBalance: async () => constants.Zero,
+    getCode: async () => '0x',
     getTransactionReceipt: async () => (status === undefined ? null : { status }),
     getTransaction: async () => null,
     getTransactionCount: async () => 5,
@@ -109,6 +110,16 @@ it('keeps an eth_sign signature valid when a parallel file adds an EIP-712 signa
   )
   const conflict = await prepareSignedFile(provider, scope, tx(0))
   await expect(mergeSignedFiles(provider, scope, [first.text, conflict.text])).rejects.toThrow('Conflicting signatures')
+  const [item] = signatureConflicts([first.verified, conflict.verified])
+  const choice = { [item.owner]: Array.from(item.options.keys())[0] }
+  const selected = await mergeSignedFiles(provider, scope, [conflict.text, second.text, first.text], undefined, choice)
+  expect(selected.verified.signatures.get(owners[0])?.data).toBe(ethSign)
+  expect(selected.verified.signatures.size).toBe(2)
+  const local = await mergeSignedFiles(provider, scope, [first.text, second.text], tx(0), choice)
+  expect(local.verified.signatures.get(owners[0])?.data).toBe(tx(0).signatures.get(owners[0])?.data)
+  await expect(
+    mergeSignedFiles(provider, scope, [conflict.text, first.text], undefined, { [item.owner]: 'missing' }),
+  ).rejects.toThrow('Conflicting signatures')
 })
 
 it('broadcasts only the reviewed and successfully simulated request', async () => {
@@ -118,6 +129,7 @@ it('broadcasts only the reviewed and successfully simulated request', async () =
   const signer = jest.spyOn(sdk, 'getAssertedChainSigner').mockResolvedValue({
     getAddress: async () => owners[0],
     getChainId: async () => Number(chainId),
+    sendTransaction,
     connectUnchecked: () => ({ sendTransaction }),
   } as unknown as providers.JsonRpcSigner)
   try {

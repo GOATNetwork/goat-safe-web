@@ -15,6 +15,8 @@ export type ApprovalModuleRequest = {
 }
 
 export type Approval = {
+  txIndex?: number
+  callId?: string
   spender: any
   amount: any
   tokenAddress: string
@@ -24,6 +26,8 @@ export type Approval = {
 const MULTISEND_SIGNATURE_HASH = id('multiSend(bytes)').slice(0, 10)
 const ERC20_INTERFACE = ERC20__factory.createInterface()
 
+const approvalKey = (tx: { to: string; data: string }, index: number) =>
+  index + '-' + id(tx.to.toLowerCase() + tx.data.toLowerCase())
 export class ApprovalModule implements SecurityModule<ApprovalModuleRequest, ApprovalModuleResponse> {
   private static scanInnerTransaction(txPartial: { to: string; data: string }): Approval[] {
     if (txPartial.data.startsWith(APPROVAL_SIGNATURE_HASH)) {
@@ -59,9 +63,19 @@ export class ApprovalModule implements SecurityModule<ApprovalModuleRequest, App
 
     if (safeTxData.startsWith(MULTISEND_SIGNATURE_HASH)) {
       const innerTxs = decodeMultiSendTxs(safeTxData)
-      approvalInfos.push(...innerTxs.flatMap((tx) => ApprovalModule.scanInnerTransaction(tx)))
+      innerTxs.forEach((tx, txIndex) => {
+        approvalInfos.push(
+          ...ApprovalModule.scanInnerTransaction(tx).map((a) => ({ ...a, txIndex, callId: approvalKey(tx, txIndex) })),
+        )
+      })
     } else {
-      approvalInfos.push(...ApprovalModule.scanInnerTransaction({ to: safeTransaction.data.to, data: safeTxData }))
+      approvalInfos.push(
+        ...ApprovalModule.scanInnerTransaction(safeTransaction.data).map((a) => ({
+          ...a,
+          txIndex: 0,
+          callId: approvalKey(safeTransaction.data, 0),
+        })),
+      )
     }
 
     if (approvalInfos.length > 0) {

@@ -3,6 +3,7 @@ import { Box, Grid, SvgIcon, Typography } from '@mui/material'
 import css from './styles.module.css'
 import CheckFilled from '@/public/images/common/check-filled.svg'
 
+import { WelcomeSignedFiles } from '@/components/transactions/SignedFiles'
 import WelcomeLogin from './WelcomeLogin'
 import SafeListDrawer from '@/components/welcome/SafeListDrawer'
 
@@ -21,6 +22,7 @@ const NewSafe = () => {
       <Grid container spacing={3} p={3} pb={0} flex={1} direction="row-reverse">
         <Grid item xs={12} lg={6}>
           <WelcomeLogin />
+          <WelcomeSignedFiles />
         </Grid>
         <Grid item xs={12} lg={6} flex={1}>
           <div className={css.content}>
@@ -39,7 +41,7 @@ const NewSafe = () => {
             <ul className={css.bulletList}>
               <BulletListItem text="Zero backend services — 100% static &amp; self-custodial" />
               <BulletListItem text="Supports Safe v1.5.0 &amp; v1.4.1 deployment and signing" />
-              <BulletListItem text="Off-chain signature sharing via Smart Links" />
+              <BulletListItem text="Batch transactions and signed file sharing" />
             </ul>
           </div>
         </Grid>

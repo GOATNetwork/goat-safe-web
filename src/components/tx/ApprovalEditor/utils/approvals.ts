@@ -1,3 +1,4 @@
+import type { utils } from 'ethers'
 import { ERC20__factory } from '@/types/contracts'
 import { UNLIMITED_APPROVAL_AMOUNT } from '@/utils/tokens'
 import type { BaseTransaction } from '@safe-global/safe-apps-sdk'
@@ -18,7 +19,7 @@ const TRANSACTIONS_PARAM = 'transactions'
 const ADDRESS_TYPE = 'address'
 const UINT256_TYPE = 'uint256'
 
-const ERC20_INTERFACE = ERC20__factory.createInterface()
+const ERC20_INTERFACE: utils.Interface = ERC20__factory.createInterface()
 
 export enum PSEUDO_APPROVAL_VALUES {
   UNLIMITED = 'Unlimited (not recommended)',
@@ -85,26 +86,23 @@ export const updateApprovalTxs = (
   approvalInfos: ApprovalInfo[] | undefined,
   txs: BaseTransaction[],
 ) => {
-  let approvalID = 0
-  const updatedTxs = txs.map((tx) => {
-    if (tx.data.startsWith(APPROVAL_SIGNATURE_HASH)) {
-      const newApproval = approvals[approvalID]
-      const approvalInfo = approvalInfos?.[approvalID]
-      if (!approvalInfo || !approvalInfo.tokenInfo) {
-        // Without decimals and spender we cannot create a new tx
-        return tx
-      }
-      approvalID++
-      const decimals = approvalInfo.tokenInfo.decimals
-      const newAmountWei = parseApprovalAmount(newApproval, decimals)
-      return {
-        to: approvalInfo.tokenAddress,
-        value: '0',
-        data: ERC20_INTERFACE.encodeFunctionData(APPROVE_METHOD, [approvalInfo.spender, newAmountWei]),
-      }
+  const updated = txs.slice()
+  approvalInfos?.forEach((info, i) => {
+    if (info.amountFormatted === approvals[i]) return
+    const index = info.txIndex
+    const tx = index === undefined ? undefined : txs[index]
+    if (
+      !tx ||
+      index === undefined ||
+      !info.tokenInfo ||
+      info.tokenAddress.toLowerCase() !== tx.to.toLowerCase() ||
+      info.callId !== index + '-' + id(tx.to.toLowerCase() + tx.data.toLowerCase()) ||
+      ERC20_INTERFACE.encodeFunctionData(info.method, [info.spender, info.amount]) !== tx.data.toLowerCase()
+    ) {
+      throw new Error('Approval changed. Review the original transaction.')
     }
-    return tx
+    const amount = parseApprovalAmount(approvals[i], info.tokenInfo.decimals)
+    updated[index] = { ...tx, data: ERC20_INTERFACE.encodeFunctionData(info.method, [info.spender, amount]) }
   })
-
-  return updatedTxs
+  return updated
 }

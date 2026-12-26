@@ -150,6 +150,12 @@ const useAppCommunicator = (
     communicator?.on(Methods.sendTransactions, (msg) => {
       const { txs, params } = msg.data.params as SendTransactionsParams
 
+      if (
+        !txs.length ||
+        txs.length > 200 ||
+        txs.some((tx) => 'operation' in tx && tx.operation !== 0 && tx.operation !== '0')
+      )
+        throw new Error('Only 1–200 CALL transactions are supported')
       const transactions = txs.map(({ to, value, data }) => {
         return {
           to: getAddress(to),

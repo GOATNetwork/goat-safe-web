@@ -1,3 +1,4 @@
+import type { DraftVersion } from '@/services/tx/batch/draft'
 import type { PreparedExecution } from '@/services/tx/txExecutionAdapter'
 import { useAppDispatch } from '@/store'
 import local from '@/services/local-storage/local'
@@ -28,10 +29,16 @@ export type SignatureSubmission = {
   owner: string
   txId: string
   persisted: boolean
+  draftRetained?: boolean
 }
 
 type TxActions = {
-  signTx: (safeTx?: SafeTransaction, txId?: string, origin?: string) => Promise<SignatureSubmission>
+  signTx: (
+    safeTx?: SafeTransaction,
+    txId?: string,
+    origin?: string,
+    draft?: DraftVersion,
+  ) => Promise<SignatureSubmission>
   executeTx: (
     txOptions: TransactionOptions,
     safeTx?: SafeTransaction,
@@ -83,7 +90,7 @@ export const useTxActions = (): TxActions => {
       return await extractTxDetails(safeAddress, safeTx, safe, proposedTxId)
     }
 
-    const signTx: TxActions['signTx'] = async (safeTx, txId) => {
+    const signTx: TxActions['signTx'] = async (safeTx, txId, _origin, draft) => {
       assertTx(safeTx)
       assertWallet(wallet)
       assertOnboard(onboard)
@@ -99,7 +106,16 @@ export const useTxActions = (): TxActions => {
         let submittedHash: string | undefined
         await dispatchOnChainSigning(safeTx, id, onboard, chainId, owner, (txKey, approval) => {
           submittedHash = approval.txHash
-          dispatch(updateApproval({ chainId, safeAddress, txKey, approval, status: 'pending', submitted: true }))
+          dispatch(
+            updateApproval({
+              chainId,
+              safeAddress,
+              txKey,
+              approval: draft ? { ...approval, draft } : approval,
+              status: 'pending',
+              submitted: true,
+            }),
+          )
         })
         const persisted = !!submittedHash && saved(id)?.approvals?.[owner]?.txHash === submittedHash
         return { mode: 'onchain_approve_pending', txId: id, owner, persisted }

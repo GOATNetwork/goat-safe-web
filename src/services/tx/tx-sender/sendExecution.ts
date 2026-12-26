@@ -1,4 +1,4 @@
-import type { SafeTransaction, TransactionOptions, TransactionResult } from '@safe-global/safe-core-sdk-types'
+import type { SafeTransaction, TransactionOptions } from '@safe-global/safe-core-sdk-types'
 import type { OnboardAPI } from '@web3-onboard/core'
 import { BigNumber } from 'ethers'
 import { getWeb3ReadOnly } from '@/hooks/wallets/web3'
@@ -11,7 +11,7 @@ export const sendExecution = async (
   onboard: OnboardAPI,
   scope: SafeScope,
   reviewed?: PreparedExecution,
-): Promise<TransactionResult> => {
+) => {
   const provider = getWeb3ReadOnly()
   if (!provider || !reviewed) throw new Error('Review the transaction before executing')
   const signer = await getAssertedChainSigner(onboard, scope.chainId)
@@ -30,6 +30,8 @@ export const sendExecution = async (
 
   // The SDK's executeTransaction would copy the transaction and append approvals
   // after simulation. Send the exact reviewed bytes, including contract offsets.
-  const response = await signer.connectUnchecked().sendTransaction({ ...options, ...fresh.request })
-  return { hash: response.hash, transactionResponse: response }
+  const sender = (await provider.getCode(executor)) === '0x' ? signer : signer.connectUnchecked()
+  const submittedBlock = await provider.getBlockNumber()
+  const response = await sender.sendTransaction({ ...options, ...fresh.request })
+  return { response, hash: response.hash, submittedBlock }
 }

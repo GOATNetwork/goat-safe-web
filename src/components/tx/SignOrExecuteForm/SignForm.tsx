@@ -1,3 +1,4 @@
+import { BatchDraftStorage } from '@/services/tx/batch/draft'
 import { SignatureResult } from './SignatureResult'
 import type { SignatureSubmission } from './hooks'
 import useChainId from '@/hooks/useChainId'
@@ -22,6 +23,8 @@ export const SignForm = ({
   safeTx,
   txId,
   onSubmit,
+  beforeSubmit,
+  draft,
   disableSubmit = false,
   isOwner,
   txActions,
@@ -56,7 +59,14 @@ export const SignForm = ({
 
     let result: SignatureSubmission
     try {
-      result = await signTx(safeTx, txId)
+      await beforeSubmit?.()
+      result = draft
+        ? await signTx(safeTx, txId, undefined, {
+            draftId: draft.draftId,
+            draftDigest: draft.draftDigest,
+            revision: draft.revision,
+          })
+        : await signTx(safeTx, txId)
     } catch (_err) {
       const err = asError(_err)
       trackError(Errors._805, err)
@@ -68,6 +78,13 @@ export const SignForm = ({
 
     // On successful sign
     try {
+      if (draft && result.persisted && result.mode === 'offchain_signed') {
+        try {
+          await new BatchDraftStorage(result.txId.split('_')[1]).write(draft, [], true)
+        } catch {
+          result.draftRetained = true
+        }
+      }
       await onSubmit?.(result.txId)
     } catch (err) {
       // The wallet operation already succeeded. Never retry it to deliver a callback.

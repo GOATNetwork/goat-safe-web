@@ -43,7 +43,17 @@ const ReviewSafeAppsTx = ({
       return tx
     }
 
-    createSafeTx().then(setSafeTx).catch(setSafeTxError)
+    let active = true
+    createSafeTx()
+      .then((tx) => {
+        if (active) setSafeTx(tx)
+      })
+      .catch((e) => {
+        if (active) setSafeTxError(e)
+      })
+    return () => {
+      active = false
+    }
   }, [txs, setSafeTx, setSafeTxError, params])
 
   const handleSubmit = async (txId: string) => {

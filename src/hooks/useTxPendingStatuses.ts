@@ -1,3 +1,4 @@
+import { readSubmission, resumeExecutions } from '@/services/tx/receipts'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { clearPendingTx, setPendingTx, selectPendingTxs, PendingStatus } from '@/store/pendingTxsSlice'
 import { useEffect, useMemo, useRef } from 'react'
@@ -29,6 +30,8 @@ const useTxMonitor = (): void => {
   // Prevent `waitForTx` from monitoring the same tx more than once
   const monitoredTxs = useRef<{ [txId: string]: boolean }>({})
 
+  useEffect(() => (provider && chainId ? resumeExecutions(provider, chainId) : undefined), [provider, chainId])
+
   // Monitor pending transaction mining/validating progress
   useEffect(() => {
     if (!provider || !pendingTxEntriesOnChain) {
@@ -47,6 +50,7 @@ const useTxMonitor = (): void => {
       monitoredTxs.current[txId] = true
 
       if (isProcessing) {
+        if (readSubmission(chainId, txId)) continue
         waitForTx(provider, txId, txHash)
         continue
       }

@@ -54,7 +54,7 @@ export const getMockMultiSendCalldata = (recipients: Array<string>): string => {
         OPERATION,
         recipient,
         0, // value
-        data.length, // dataLength
+        ethers.utils.hexDataLength(data), // dataLength in bytes
         data, // data
       ],
     )

@@ -1,8 +1,6 @@
-import { GoatSafeSignature, isContractSignatureData } from '../safeSignature'
-import type { TransactionDetails } from '@/utils/transaction-guards'
+import { EternalSafeTransaction, type StoredSafeTransaction } from '@/store/addedTxsSlice'
 import type { AddOwnerTxParams, RemoveOwnerTxParams, SwapOwnerTxParams } from '@safe-global/protocol-kit'
 import type { MetaTransactionData, SafeTransaction, SafeTransactionDataPartial } from '@safe-global/safe-core-sdk-types'
-import extractTxInfo from '../extractTxInfo'
 import { getAndValidateSafeSDK } from './sdk'
 
 /**
@@ -61,27 +59,13 @@ export const createRejectTx = async (nonce: number): Promise<SafeTransaction> =>
   return safeSDK.createRejectionTransaction(nonce)
 }
 
-/**
- * Prepare a SafeTransaction from Client Gateway / Tx Queue
- */
-export const createExistingTx = async (
-  safeAddress: string,
-  txDetails: TransactionDetails,
-): Promise<SafeTransaction> => {
-  // Convert them to the Core SDK tx params
-  const { txParams, signatures } = extractTxInfo(txDetails, safeAddress)
-
-  // Create a tx and add pre-approved signatures
-  const safeTx = await createTx(txParams, txParams.nonce)
-  Object.entries(signatures).forEach(([signer, data]) => {
-    safeTx.addSignature(
-      new GoatSafeSignature(
-        signer,
-        data,
-        isContractSignatureData(data, txDetails.contractSignatures?.[signer.toLowerCase()]),
-      ),
-    )
-  })
-
-  return safeTx
-}
+// Use stored bytes and explicit signature types. Gateway display fields can
+// omit dynamic signatures, zero values and details of the original proposal.
+export const createExistingTx = (record: StoredSafeTransaction) =>
+  new EternalSafeTransaction(
+    { ...record.data },
+    record.signatures,
+    record.timestamp,
+    record.contractSignatures,
+    record.signatureTypes,
+  )

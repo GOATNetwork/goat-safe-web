@@ -28,6 +28,8 @@ export const ExecuteForm = ({
   safeTx,
   txId,
   onSubmit,
+  beforeSubmit,
+  draft,
   disableSubmit = false,
   onlyExecute,
   isCreation,
@@ -75,7 +77,18 @@ export const ExecuteForm = ({
 
     let executedTxId: string
     try {
-      executedTxId = await executeTx(txOptions, safeTx, txId, execution)
+      await beforeSubmit?.()
+      executedTxId = await executeTx(
+        txOptions,
+        safeTx,
+        txId,
+        execution && draft
+          ? {
+              ...execution,
+              draft: { draftId: draft.draftId, draftDigest: draft.draftDigest, revision: draft.revision },
+            }
+          : execution,
+      )
     } catch (_err) {
       const err = asError(_err)
       trackError(Errors._804, err)
@@ -135,6 +148,8 @@ export const ExecuteForm = ({
             ))}
           </Box>
         )}
+        {isValidExecutionLoading && <Box role="status">Simulating execution…</Box>}
+        {isValidExecution === true && <Box role="status">Simulation passed</Box>}
         {isValidExecution === false && (
           <ErrorMessage>The Safe returned false during simulation. Execution is disabled.</ErrorMessage>
         )}

@@ -114,7 +114,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         </Box>
       )}
 
-      {isQueue && (
+      {isQueue && !txDetails.verificationError && (
         <Box
           gridArea="actions"
           display="flex"

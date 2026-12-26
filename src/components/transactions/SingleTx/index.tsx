@@ -14,8 +14,12 @@ import GroupLabel from '../GroupLabel'
 import { isMultisigDetailedExecutionInfo, type TransactionDetails } from '@/utils/transaction-guards'
 import { useAppSelector } from '@/store'
 import { selectAddedTx } from '@/store/addedTxsSlice'
-import { extractTxDetails } from '@/services/tx/extractTxInfo'
-import { useTransactionMagicLink } from '@/hooks/useMagicLink'
+import { verifiedDetails } from '@/services/tx/verifiedDetails'
+import { decodeTransactionMagicLink } from '@/services/tx/txMagicLink'
+import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { prepareSignedFile } from '@/services/tx/signedFiles'
+import { SignedFileDialog } from '@/components/transactions/SignedFiles'
+import useAsync from '@/hooks/useAsync'
 import { selectTxFromHistory } from '@/store/txHistorySlice'
 import { normalizeTxId } from '@/utils/tx-id'
 
@@ -43,7 +47,8 @@ const SingleTx = () => {
   const { id } = router.query
   const transactionId = Array.isArray(id) ? id[0] : id
   const transactionKey = transactionId ? normalizeTxId(transactionId).split('_')[2] : undefined
-  const { txKey } = useTransactionMagicLink()
+  const encoded = router.query.tx
+  const provider = useWeb3ReadOnly()
 
   const { safe, safeAddress, safeLoaded } = useSafeInfo()
   const transaction = useAppSelector((state) => selectAddedTx(state, safe.chainId, safeAddress, transactionKey ?? ''))
@@ -61,7 +66,7 @@ const SingleTx = () => {
     let stale = false
     if (!safeAddress || !transaction || !transactionId) return
 
-    extractTxDetails(safeAddress, transaction, safe, transactionId)
+    verifiedDetails(safeAddress, transaction, safe, transactionKey ?? '', transactionId)
       .then((details) => {
         if (executedTx) {
           enrichTransactionDetailsFromHistory(details, executedTx)
@@ -80,16 +85,40 @@ const SingleTx = () => {
     return () => {
       stale = true
     }
-  }, [safeAddress, transaction, safe, transactionId, executedTx])
+  }, [safeAddress, transaction, safe, transactionId, executedTx, transactionKey, provider])
 
-  useEffect(() => {
-    if (txKey && safeAddress && router) {
-      let query = { ...router.query }
-      query.id = `multisig_${safeAddress}_${txKey}`
-      delete query.tx
-      router.replace({ query })
+  const [link, linkError] = useAsync(async () => {
+    if (!encoded || !safeAddress || !provider) return
+    const tx = typeof encoded === 'string' && decodeTransactionMagicLink(encoded)
+    if (!tx || !(tx.signatures instanceof Map)) throw new Error('Invalid Smart Link')
+    const file = await prepareSignedFile(provider, { safeAddress, chainId: safe.chainId }, tx)
+    return { file, encoded, safeAddress }
+  }, [encoded, safeAddress, safe.chainId, provider])
+  if (encoded) {
+    if (linkError)
+      return (
+        <>
+          <ErrorMessage error={linkError}>Unable to verify Smart Link</ErrorMessage>
+          <SignedFiles />
+        </>
+      )
+    if (link && link.encoded === encoded && link.safeAddress === safeAddress) {
+      const close = () => {
+        const query: typeof router.query = { ...router.query, id: 'multisig_' + safeAddress + '_' + link.file.hash }
+        delete query.tx
+        void router.replace({ query })
+      }
+      return (
+        <SignedFileDialog
+          key={link.file.hash}
+          initial={[{ name: 'Smart Link', text: link.file.text }]}
+          expectedHash={link.file.hash}
+          close={close}
+        />
+      )
     }
-  }, [txKey, safeAddress, router])
+    return <TransactionSkeleton />
+  }
 
   if (transaction && txDetailsError) {
     return <ErrorMessage error={txDetailsError}>Failed to load transaction</ErrorMessage>
@@ -99,7 +128,7 @@ const SingleTx = () => {
     return <SingleTxGrid txDetails={txDetails} />
   }
 
-  if (router.isReady && safeLoaded && !transaction && !router.query.tx && !txKey) {
+  if (router.isReady && safeLoaded && !transaction) {
     return (
       <div>
         <p>This transaction is not saved on this device. Ask a signer for a signed file or Smart Link.</p>

@@ -1,3 +1,6 @@
+import { BatchDraftStorage } from '@/services/tx/batch/draft'
+import local from '@/services/local-storage/local'
+import type { AddedTxsState } from '@/store/addedTxsSlice'
 import { useEffect } from 'react'
 import { POLLING_INTERVAL } from '@/config/constants'
 import { useAppDispatch, useAppSelector } from '@/store'
@@ -33,8 +36,21 @@ export const useOnChainApprovals = () => {
             if (status === 'pending' && !tracking) continue
             dispatch(updateApproval({ chainId, safeAddress, txKey, approval: tracking ?? approval, status }))
             const txId = buildMultisigTxId(safeAddress, txKey)
-            if (status === 'confirmed') txDispatch(TxEvent.ONCHAIN_SIGNATURE_SUCCESS, { txId })
-            else if (status !== 'pending') {
+            if (status === 'confirmed') {
+              txDispatch(TxEvent.ONCHAIN_SIGNATURE_SUCCESS, { txId })
+              if (approval.draft) {
+                const saved = local.getItem<AddedTxsState>('addedTxs')?.[chainId]?.[safeAddress]?.[txKey]
+                const confirmed = saved?.approvals?.[approval.owner.toLowerCase()]
+                if (
+                  confirmed?.txHash === approval.txHash &&
+                  confirmed.status === 'confirmed' &&
+                  saved?.signatures[approval.owner.toLowerCase()]
+                ) {
+                  // A newer draft or missing Web Locks must leave the user's copy intact.
+                  await new BatchDraftStorage(safeAddress).write(approval.draft, [], true).catch(() => undefined)
+                }
+              }
+            } else if (status !== 'pending') {
               const reason = status === 'replaced' ? 'cancelled or replaced without approval' : status
               txDispatch(TxEvent.SIGNATURE_PROPOSE_FAILED, { txId, error: new Error(reason) })
             }

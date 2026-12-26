@@ -24,6 +24,8 @@ export const SafeTxContext = createContext<{
   safeTxGas?: string
   setSafeTxGas: Dispatch<SetStateAction<string | undefined>>
 
+  rebuilding?: boolean
+  setEditing?: (value: boolean) => void
   recommendedNonce?: number
 }>({
   setSafeTx: () => {},
@@ -42,6 +44,7 @@ const SafeTxProvider = ({ children }: { children: ReactNode }): ReactElement => 
   const [nonceNeeded, setNonceNeeded] = useState<boolean>(true)
   const [safeTxGas, setSafeTxGas] = useState<string>()
 
+  const [editing, setEditing] = useState(false)
   // Signed txs cannot be updated
   const isSigned = safeTx && safeTx.signatures.size > 0
 
@@ -58,10 +61,19 @@ const SafeTxProvider = ({ children }: { children: ReactNode }): ReactElement => 
     if (isSigned || !safeTx?.data) return
     if (safeTx.data.nonce === finalNonce && safeTx.data.safeTxGas === finalSafeTxGas) return
 
+    if (editing) return
+    let active = true
     createTx({ ...safeTx.data, safeTxGas: finalSafeTxGas }, finalNonce)
-      .then(setSafeTx)
-      .catch(setSafeTxError)
-  }, [isSigned, finalNonce, finalSafeTxGas, safeTx?.data])
+      .then((tx) => {
+        if (active) setSafeTx((current) => (current === safeTx ? tx : current))
+      })
+      .catch((e) => {
+        if (active) setSafeTxError(e)
+      })
+    return () => {
+      active = false
+    }
+  }, [isSigned, finalNonce, finalSafeTxGas, safeTx, editing])
 
   // Log errors
   useEffect(() => {
@@ -84,6 +96,17 @@ const SafeTxProvider = ({ children }: { children: ReactNode }): ReactElement => 
         safeTxGas: finalSafeTxGas,
         setSafeTxGas,
         recommendedNonce,
+        setEditing,
+        rebuilding:
+          editing ||
+          !!(
+            safeTx &&
+            !isSigned &&
+            (safeTx.data.nonce !== finalNonce ||
+              safeTx.data.safeTxGas !== finalSafeTxGas ||
+              (!nonce && nonce !== 0 && recommendedNonce === undefined) ||
+              (!safeTxGas && recommendedSafeTxGas === undefined))
+          ),
       }}
     >
       {children}

@@ -1,16 +1,18 @@
-import extractTxInfo from '@/services/tx/extractTxInfo'
-import type { TransactionDetails } from '@/utils/transaction-guards'
-import { EternalSafeTransaction } from '@/store/addedTxsSlice'
 import { useMemo } from 'react'
+import type { TransactionDetails } from '@/utils/transaction-guards'
+import { useAppSelector } from '@/store'
+import { createExistingTx } from '@/services/tx/tx-sender/create'
+import useSafeInfo from './useSafeInfo'
 
-export const useSafeTransactionFromDetails = (txDetails?: TransactionDetails) =>
-  useMemo(() => {
-    if (!txDetails) return
-    const { txParams, signatures } = extractTxInfo(txDetails, txDetails.safeAddress)
-    return new EternalSafeTransaction(
-      txParams,
-      signatures,
-      txDetails.detailedExecutionInfo.submittedAt,
-      txDetails.contractSignatures,
-    )
-  }, [txDetails])
+export const useSafeTransactionFromDetails = (details?: TransactionDetails) => {
+  const {
+    safeAddress,
+    safe: { chainId },
+  } = useSafeInfo()
+  const hash = details?.detailedExecutionInfo?.safeTxHash
+  const record = useAppSelector((state) => {
+    if (!hash || !safeAddress || details?.safeAddress?.toLowerCase() !== safeAddress.toLowerCase()) return
+    return state.addedTxs[chainId]?.[safeAddress]?.[hash]
+  })
+  return useMemo(() => (record ? createExistingTx(record) : undefined), [record])
+}

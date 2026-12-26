@@ -4,6 +4,7 @@ import { selectPendingTxs } from './pendingTxsSlice'
 import { makeLoadableSlice } from './common'
 import type { TxHistory, TxHistoryItem } from '@/hooks/loadables/useLoadTxHistory'
 import { createSelector } from '@reduxjs/toolkit'
+import { readSubmission } from '@/services/tx/receipts'
 import { normalizeTxId } from '@/utils/tx-id'
 
 const { slice, selector } = makeLoadableSlice('txHistory', undefined as TxHistory | undefined)
@@ -48,6 +49,8 @@ export const txHistoryListener = (listenerMiddleware: typeof listenerMiddlewareI
         const pendingTx = pendingTxs[normalizedTxId] ?? pendingTxs[item.txId]
 
         if (pendingTx) {
+          const journal = readSubmission(pendingTx.chainId, normalizedTxId)
+          if (journal && journal.status !== 'success') continue
           txDispatch(TxEvent.SUCCESS, {
             ...item,
             groupKey: pendingTx.groupKey,

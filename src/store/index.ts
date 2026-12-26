@@ -57,7 +57,7 @@ const rootReducer = combineReducers({
   [addedTxsSlice.name]: addedTxsSlice.reducer,
 })
 
-const persistedSlices: (keyof PreloadedState<RootState>)[] = [
+export const persistedSlices: (keyof PreloadedState<RootState>)[] = [
   sessionSlice.name,
   addressBookSlice.name,
   pendingTxsSlice.name,
@@ -92,6 +92,16 @@ export const _hydrationReducer: typeof rootReducer = (state, action) => {
      * @see https://lodash.com/docs/4.17.15#merge
      */
 
+    if (state && action.meta?.changed) {
+      const initial = rootReducer(undefined, { type: '@@INIT' })
+      const next = { ...state }
+      for (const key of persistedSlices) {
+        if (action.meta.changed === '*' || key === action.meta.changed) {
+          Object.assign(next, { [key]: action.payload[key] ?? initial[key] })
+        }
+      }
+      return next
+    }
     return merge({}, state, action.payload)
   }
   return rootReducer(state, action)
