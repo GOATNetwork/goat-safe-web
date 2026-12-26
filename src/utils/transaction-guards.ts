@@ -120,6 +120,7 @@ export const isTransactionListItem = (value: TransactionListItem | undefined): v
 
 export type TransactionDetails = Omit<OldTransactionDetails, 'detailedExecutionInfo'> & {
   detailedExecutionInfo: MultisigExecutionDetails
+  contractSignatures?: Record<string, boolean>
 }
 
 export type DetailedTransaction = Transaction & {
@@ -139,7 +140,7 @@ export const isModuleExecutionInfo = (value?: ExecutionInfo): value is ModuleExe
 
 export const isSignableBy = (txSummary: TransactionSummary, walletAddress: string): boolean => {
   const executionInfo = isMultisigExecutionInfo(txSummary.executionInfo) ? txSummary.executionInfo : undefined
-  return !!executionInfo?.missingSigners?.some((address) => address.value === walletAddress)
+  return !!executionInfo?.missingSigners?.some((address) => address.value.toLowerCase() === walletAddress.toLowerCase())
 }
 
 export const isConfirmableBy = (txSummary: TransactionSummary, walletAddress: string): boolean => {

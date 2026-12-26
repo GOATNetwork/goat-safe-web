@@ -1,3 +1,4 @@
+import { SignedFiles } from '@/components/transactions/SignedFiles'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useRouter } from 'next/router'
 import useSafeInfo from '@/hooks/useSafeInfo'
@@ -16,6 +17,7 @@ import { selectAddedTx } from '@/store/addedTxsSlice'
 import { extractTxDetails } from '@/services/tx/extractTxInfo'
 import { useTransactionMagicLink } from '@/hooks/useMagicLink'
 import { selectTxFromHistory } from '@/store/txHistorySlice'
+import { normalizeTxId } from '@/utils/tx-id'
 
 const SingleTxGrid = ({ txDetails }: { txDetails: TransactionDetails }): ReactElement => {
   const tx: Transaction = makeTxFromDetails(txDetails)
@@ -40,10 +42,10 @@ const SingleTx = () => {
   const router = useRouter()
   const { id } = router.query
   const transactionId = Array.isArray(id) ? id[0] : id
-  const transactionKey = transactionId ? transactionId.split('_')[2] : undefined
+  const transactionKey = transactionId ? normalizeTxId(transactionId).split('_')[2] : undefined
   const { txKey } = useTransactionMagicLink()
 
-  const { safe, safeAddress } = useSafeInfo()
+  const { safe, safeAddress, safeLoaded } = useSafeInfo()
   const transaction = useAppSelector((state) => selectAddedTx(state, safe.chainId, safeAddress, transactionKey ?? ''))
   const executedTx = useAppSelector((state) => selectTxFromHistory(state, transactionId))
 
@@ -51,6 +53,12 @@ const SingleTx = () => {
   const [txDetailsError, setTxDetailsError] = useState<Error | undefined>(undefined)
 
   useEffect(() => {
+    setTxDetails(undefined)
+    setTxDetailsError(undefined)
+  }, [safeAddress, transactionId, safe.chainId])
+
+  useEffect(() => {
+    let stale = false
     if (!safeAddress || !transaction || !transactionId) return
 
     extractTxDetails(safeAddress, transaction, safe, transactionId)
@@ -60,8 +68,18 @@ const SingleTx = () => {
         }
         return details
       })
-      .then(setTxDetails)
-      .catch(setTxDetailsError)
+      .then((details) => {
+        if (!stale) {
+          setTxDetailsError(undefined)
+          setTxDetails(details)
+        }
+      })
+      .catch((error) => {
+        if (!stale) setTxDetailsError(error)
+      })
+    return () => {
+      stale = true
+    }
   }, [safeAddress, transaction, safe, transactionId, executedTx])
 
   useEffect(() => {
@@ -69,16 +87,25 @@ const SingleTx = () => {
       let query = { ...router.query }
       query.id = `multisig_${safeAddress}_${txKey}`
       delete query.tx
-      router.push({ query })
+      router.replace({ query })
     }
   }, [txKey, safeAddress, router])
 
-  if (txDetailsError) {
+  if (transaction && txDetailsError) {
     return <ErrorMessage error={txDetailsError}>Failed to load transaction</ErrorMessage>
   }
 
-  if (txDetails) {
+  if (transaction && txDetails && transactionId && normalizeTxId(txDetails.txId) === normalizeTxId(transactionId)) {
     return <SingleTxGrid txDetails={txDetails} />
+  }
+
+  if (router.isReady && safeLoaded && !transaction && !router.query.tx && !txKey) {
+    return (
+      <div>
+        <p>This transaction is not saved on this device. Ask a signer for a signed file or Smart Link.</p>
+        <SignedFiles expectedHash={transactionKey} />
+      </div>
+    )
   }
 
   // Loading skeleton

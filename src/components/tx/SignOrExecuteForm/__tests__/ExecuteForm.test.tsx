@@ -1,3 +1,5 @@
+import type { PreparedExecution } from '@/services/tx/txExecutionAdapter'
+import { BigNumber } from 'ethers'
 import { createMockSafeTransaction } from '@/tests/transactions'
 import { OperationType } from '@safe-global/safe-core-sdk-types'
 import { type ReactElement } from 'react'
@@ -31,6 +33,17 @@ describe('ExecuteForm', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.spyOn(useGasLimit, 'default').mockReturnValue({
+      gasLimit: BigNumber.from(100000),
+      gasLimitLoading: false,
+      gasLimitError: undefined,
+      execution: { signers: [] } as unknown as PreparedExecution,
+    })
+    jest.spyOn(useIsValidExecution, 'default').mockReturnValue({
+      isValidExecution: true,
+      isValidExecutionLoading: false,
+      executionValidationError: undefined,
+    })
   })
 
   it('shows estimated fees', () => {
@@ -64,9 +77,11 @@ describe('ExecuteForm', () => {
   })
 
   it('shows an execution validation error', () => {
-    jest
-      .spyOn(useIsValidExecution, 'default')
-      .mockReturnValue({ executionValidationError: new Error('Some error'), isValidExecutionLoading: false })
+    jest.spyOn(useIsValidExecution, 'default').mockReturnValue({
+      isValidExecution: undefined,
+      executionValidationError: new Error('Some error'),
+      isValidExecutionLoading: false,
+    })
 
     const { getByText } = render(
       <ExecuteForm {...defaultProps} txActions={{ signTx: jest.fn(), executeTx: jest.fn() }} />,
@@ -78,15 +93,28 @@ describe('ExecuteForm', () => {
   })
 
   it('shows a gasLimit error', () => {
-    jest
-      .spyOn(useGasLimit, 'default')
-      .mockReturnValue({ gasLimitError: new Error('Gas limit error'), gasLimitLoading: false })
+    jest.spyOn(useGasLimit, 'default').mockReturnValue({
+      gasLimit: undefined,
+      execution: undefined,
+      gasLimitError: new Error('Gas limit error'),
+      gasLimitLoading: false,
+    })
 
     const { getByText } = render(<ExecuteForm {...defaultProps} />)
 
     expect(
       getByText('This transaction will most likely fail. To save gas costs, reject this transaction.'),
     ).toBeInTheDocument()
+  })
+
+  it.each([false, undefined])('blocks execution if simulation returned %s', (valid) => {
+    jest.spyOn(useIsValidExecution, 'default').mockReturnValue({
+      isValidExecution: valid,
+      isValidExecutionLoading: valid === undefined,
+      executionValidationError: undefined,
+    })
+    const { getByText } = render(<ExecuteForm {...defaultProps} safeTx={safeTransaction} />)
+    expect(getByText('Execute')).toBeDisabled()
   })
 
   it('shows a submit error', async () => {

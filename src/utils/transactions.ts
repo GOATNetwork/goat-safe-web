@@ -50,7 +50,7 @@ export const makeTxFromDetails = (txDetails: TransactionDetails): Transaction =>
     if (confirmations.length >= confirmationsRequired) return
 
     const missingSigners = signers.filter(({ value }) => {
-      const hasConfirmed = confirmations?.some(({ signer }) => signer?.value === value)
+      const hasConfirmed = confirmations?.some(({ signer }) => signer?.value.toLowerCase() === value.toLowerCase())
       return !hasConfirmed
     })
 

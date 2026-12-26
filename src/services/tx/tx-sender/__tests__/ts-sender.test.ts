@@ -1,3 +1,4 @@
+import * as executionSender from '../sendExecution'
 import { setSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import type Safe from '@safe-global/protocol-kit'
 import type { SafeTransactionDataPartial, TransactionResult } from '@safe-global/safe-core-sdk-types'
@@ -147,13 +148,7 @@ const mockSafeSDK = {
     addSignature: jest.fn(),
   })),
   signTransaction: jest.fn(() => Promise.resolve({})),
-  executeTransaction: jest.fn(() =>
-    Promise.resolve({
-      transactionResponse: {
-        wait: jest.fn(() => Promise.resolve({})),
-      },
-    }),
-  ),
+
   connect: jest.fn(() => Promise.resolve(mockSafeSDK)),
   getChainId: jest.fn(() => Promise.resolve(4)),
   getAddress: jest.fn(() => '0x0000000000000000000000000000000000000123'),
@@ -172,6 +167,9 @@ describe('txSender', () => {
     setSafeSDK(mockSafeSDK)
 
     jest.spyOn(txEvents, 'txDispatch')
+    jest.spyOn(executionSender, 'sendExecution').mockResolvedValue({
+      transactionResponse: { wait: jest.fn(() => Promise.resolve({})) },
+    } as unknown as TransactionResult)
   })
 
   beforeEach(() => {
@@ -406,14 +404,14 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', safeAddress)
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSED', { txId, safeAddress })
     })
 
     it('should fail executing a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() => Promise.reject(new Error('error')))
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() => Promise.reject(new Error('error')))
 
       const txId = 'tx_id_123'
       const safeAddress = hexZeroPad('0x123', 20)
@@ -427,12 +425,12 @@ describe('txSender', () => {
 
       await expect(dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', safeAddress)).rejects.toThrow('error')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('FAILED', { txId, error: new Error('error') })
     })
 
     it('should revert a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() =>
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() =>
         Promise.resolve({
           transactionResponse: {
             wait: jest.fn(() => Promise.resolve({ status: 0 })),
@@ -451,7 +449,7 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('REVERTED', {
@@ -461,7 +459,7 @@ describe('txSender', () => {
     })
 
     it('should cancel a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() =>
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() =>
         Promise.resolve({
           transactionResponse: {
             wait: jest.fn(() => Promise.reject({ code: ErrorCode.TRANSACTION_REPLACED, reason: 'cancelled' })),
@@ -480,7 +478,7 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
 
@@ -493,7 +491,7 @@ describe('txSender', () => {
     })
 
     it('should reprice a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() =>
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() =>
         Promise.resolve({
           transactionResponse: {
             wait: jest.fn(() => Promise.reject({ code: ErrorCode.TRANSACTION_REPLACED, reason: 'repriced' })),
@@ -512,7 +510,7 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
       expect(txEvents.txDispatch).not.toHaveBeenCalledWith('FAILED')

@@ -12,7 +12,6 @@ import useHighlightHiddenTab from '@/hooks/useHighlightHiddenTab'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import { getInteractionTitle, isTxValid } from '@/components/safe-apps/utils'
 import ErrorMessage from '@/components/tx/ErrorMessage'
-import { asError } from '@/services/exceptions/utils'
 
 type ReviewSafeAppsTxProps = {
   safeAppsTx: SafeAppsTxParams
@@ -48,17 +47,9 @@ const ReviewSafeAppsTx = ({
   }, [txs, setSafeTx, setSafeTxError, params])
 
   const handleSubmit = async (txId: string) => {
-    console.log('handleSubmit', safeTx)
-    if (!safeTx || !onboard) return
-
-    let safeTxHash = ''
-    try {
-      safeTxHash = await dispatchSafeAppsTx(safeTx, requestId, onboard, safe.chainId, txId)
-    } catch (error) {
-      setSafeTxError(asError(error))
-    }
-
-    onSubmit?.(txId, safeTxHash)
+    if (!safeTx || !onboard) throw new Error('Safe App transaction is unavailable')
+    const safeTxHash = await dispatchSafeAppsTx(safeTx, requestId, onboard, safe.chainId, txId)
+    await onSubmit?.(txId, safeTxHash)
   }
 
   const error = !isTxValid(txs)

@@ -23,7 +23,6 @@ import useSafeInfo from '@/hooks/useSafeInfo'
 import useHighlightHiddenTab from '@/hooks/useHighlightHiddenTab'
 import { type SafeAppData } from '@safe-global/safe-gateway-typescript-sdk'
 import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
-import { asError } from '@/services/exceptions/utils'
 import { isEIP712TypedData } from '@/utils/safe-messages'
 import useAsync from '@/hooks/useAsync'
 
@@ -108,13 +107,8 @@ const ReviewSignMessageOnChain = ({ message, method, requestId }: SignMessageOnC
   ])
 
   const handleSubmit = async () => {
-    if (!safeTx || !onboard) return
-
-    try {
-      await dispatchSafeAppsTx(safeTx, requestId, onboard, safe.chainId)
-    } catch (error) {
-      setSafeTxError(asError(error))
-    }
+    if (!safeTx || !onboard) throw new Error('Safe App message is unavailable')
+    await dispatchSafeAppsTx(safeTx, requestId, onboard, safe.chainId)
   }
 
   return (

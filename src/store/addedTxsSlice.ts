@@ -1,3 +1,5 @@
+import type { PendingApproval, ApprovalStatus } from '@/services/tx/approval'
+import { generatePreValidatedSignature } from '@safe-global/protocol-kit/dist/src/utils'
 import { createSelector, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { RootState } from '.'
 import type { SafeTransactionData, SafeTransaction } from '@safe-global/safe-core-sdk-types'
@@ -16,7 +18,10 @@ export class EternalSafeTransaction extends EthSafeTransaction {
     super(data)
     this.timestamp = timestamp
     for (const [signer, sigData] of Object.entries(signatures)) {
-      const isContract = isContractSignatureData(sigData, contractSignatures?.[signer])
+      const isContract = isContractSignatureData(
+        sigData,
+        contractSignatures?.[signer.toLowerCase()] ?? contractSignatures?.[signer],
+      )
       this.addSignature(new GoatSafeSignature(signer, sigData, isContract))
     }
   }
@@ -40,6 +45,7 @@ export type StoredSafeTransaction = {
   data: SafeTransactionData
   signatures: Record<string, string>
   contractSignatures?: Record<string, boolean>
+  approvals?: Record<string, PendingApproval & { status: ApprovalStatus }>
   timestamp: number
 }
 
@@ -63,6 +69,31 @@ export const addedTxsSlice = createSlice({
   reducers: {
     setAddedTxs(_, action: PayloadAction<AddedTxsState>) {
       return action.payload
+    },
+    updateApproval(
+      state,
+      {
+        payload,
+      }: PayloadAction<{
+        chainId: string
+        safeAddress: string
+        txKey: string
+        approval: PendingApproval
+        status: ApprovalStatus
+        submitted?: boolean
+      }>,
+    ) {
+      const { chainId, safeAddress, txKey, approval, status, submitted } = payload
+      const record = state[chainId]?.[safeAddress]?.[txKey]
+      if (!record) return
+      const key = approval.owner.toLowerCase()
+      const previous = record.approvals?.[key]
+      if (!submitted && (previous?.txHash !== approval.txHash || previous.status !== 'pending')) return
+      record.approvals ??= {}
+      record.approvals[key] = { ...approval, status }
+      if (status === 'confirmed' && !Object.keys(record.signatures).some((signer) => signer.toLowerCase() === key)) {
+        record.signatures[key] = generatePreValidatedSignature(key).data
+      }
     },
     addOrUpdateTx: (
       state,
@@ -101,6 +132,7 @@ export const addedTxsSlice = createSlice({
         signatures,
         ...(Object.keys(contractSignatures).length > 0 ? { contractSignatures } : {}),
         timestamp,
+        approvals: state[chainId][safeAddress][txKey]?.approvals,
       }
 
       state[chainId][safeAddress][txKey] = storedTx
@@ -111,7 +143,7 @@ export const addedTxsSlice = createSlice({
   },
 })
 
-export const { addOrUpdateTx, removeAddedTxsByChain } = addedTxsSlice.actions
+export const { updateApproval, addOrUpdateTx, removeAddedTxsByChain } = addedTxsSlice.actions
 
 // Note, this does not return SafeTransaction objects, but the raw data
 // the other selectors will convert this into SafeTransaction objects

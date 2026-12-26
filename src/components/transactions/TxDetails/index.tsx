@@ -1,3 +1,6 @@
+import { SignedFiles } from '@/components/transactions/SignedFiles'
+import { useAppSelector } from '@/store'
+import useSafeInfo from '@/hooks/useSafeInfo'
 import React, { type ReactElement } from 'react'
 import type { TransactionSummary } from '@safe-global/safe-gateway-typescript-sdk'
 import { Operation } from '@safe-global/safe-gateway-typescript-sdk'
@@ -38,6 +41,10 @@ type TxDetailsProps = {
 
 const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement => {
   const isPending = useIsPending(txSummary.id)
+  const { safe, safeAddress } = useSafeInfo()
+  const approvals = useAppSelector(
+    (state) => state.addedTxs[safe.chainId]?.[safeAddress]?.[txDetails.detailedExecutionInfo?.safeTxHash]?.approvals,
+  )
   const isQueue = isTxQueued(txSummary.txStatus)
   const awaitingExecution = isAwaitingExecution(txSummary.txStatus)
   const isUnsigned =
@@ -62,6 +69,20 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
         )}
 
         <div className={css.txData}>
+          {isQueue && safeTx && txDetails.txData && !isUnsigned && (
+            <Box p={2}>
+              <SignedFiles tx={safeTx} />
+            </Box>
+          )}
+          {isQueue &&
+            Object.values(approvals ?? {})
+              .filter((item) => item.status !== 'confirmed')
+              .map((item) => (
+                <Box p={2} key={item.txHash} sx={{ overflowWrap: 'anywhere' }}>
+                  On-chain approval ({item.status}) · {item.txHash}
+                </Box>
+              ))}
+
           <ErrorBoundary fallback={<div>Error parsing data</div>}>
             <TxData txDetails={txDetails} trusted={isTrustedTransfer} />
           </ErrorBoundary>

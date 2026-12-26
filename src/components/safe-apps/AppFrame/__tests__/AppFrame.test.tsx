@@ -1,3 +1,5 @@
+import { TxModalContext } from '@/components/tx-flow'
+import { txSubscribe } from '@/services/tx/txEvents'
 import React from 'react'
 import { render, screen } from '@/tests/test-utils'
 import AppFrame from '@/components/safe-apps/AppFrame'
@@ -238,4 +240,28 @@ describe('AppFrame appearance', () => {
       'Off-chain signatures are not supported yet. See issue #7.',
     )
   })
+})
+
+it('answers a Safe App request only once even when close and response race', () => {
+  const setTxFlow = jest.fn()
+  render(
+    <TxModalContext.Provider value={{ txFlow: undefined, setTxFlow, setFullWidth: jest.fn() }}>
+      <AppFrame appUrl="https://example.com" allowedFeaturesList="" safeAppFromManifest={safeAppFromManifest} />
+    </TxModalContext.Provider>,
+  )
+  const handlers = mockUseAppCommunicator.mock.calls.at(-1)?.[3]
+  const { send } = mockUseAppCommunicator.mock.results.at(-1)?.value
+  const respond = (txSubscribe as jest.Mock).mock.calls.at(-1)?.[1]
+  handlers.onConfirmTransactions([], 'first')
+  respond({ safeAppRequestId: 'first', safeTxHash: 'hash' })
+  setTxFlow.mock.calls[0][1]()
+  respond({ safeAppRequestId: 'first', safeTxHash: 'late' })
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send).toHaveBeenCalledWith({ safeTxHash: 'hash' }, 'first')
+  handlers.onConfirmTransactions([], 'second')
+  setTxFlow.mock.calls[0][1]()
+  setTxFlow.mock.calls[1][1]()
+  respond({ safeAppRequestId: 'second', safeTxHash: 'late' })
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send).toHaveBeenLastCalledWith('rejected', 'second', true)
 })

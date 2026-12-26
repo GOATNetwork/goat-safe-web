@@ -31,7 +31,7 @@ const CustomTransactionFlow = ({ txNonce }: CustomTransactionFlowProps) => {
       onSubmit={(formData) => nextStep({ ...data, ...formData })}
     />,
 
-    <ReviewCustomTx key={1} params={data} txNonce={txNonce} onSubmit={() => null} />,
+    <ReviewCustomTx key={1} params={data} txNonce={txNonce} onSubmit={() => undefined} />,
   ]
 
   return (

@@ -21,7 +21,7 @@ import { isDelegateCall } from '@/services/tx/tx-sender/sdk'
 import useChainId from '@/hooks/useChainId'
 import type { TransactionDetails } from '@safe-global/safe-gateway-typescript-sdk'
 
-export type SubmitCallback = (txId: string, isExecuted?: boolean) => void
+export type SubmitCallback = (txId: string, isExecuted?: boolean) => void | Promise<void>
 
 export type SignOrExecuteProps = {
   txId?: string
@@ -64,7 +64,7 @@ export const SignOrExecuteForm = ({
 
   const onFormSubmit = useCallback<SubmitCallback>(
     async (txId, isExecuted = false) => {
-      onSubmit?.(txId, isExecuted)
+      await onSubmit?.(txId, isExecuted)
     },
     [onSubmit],
   )

@@ -1,3 +1,4 @@
+import { TxModalContext } from '@/components/tx-flow'
 import { type ReactElement } from 'react'
 import * as hooks from '@/components/tx/SignOrExecuteForm/hooks'
 import { SignForm } from '@/components/tx/SignOrExecuteForm/SignForm'
@@ -78,7 +79,7 @@ describe('SignForm', () => {
   })
 
   it('signs a transaction', async () => {
-    const mockSignTx = jest.fn()
+    const mockSignTx = jest.fn().mockResolvedValue({ txId: 'signed' })
 
     const { getByText } = render(
       <SignForm {...defaultProps} safeTx={safeTransaction} txActions={{ signTx: mockSignTx, executeTx: jest.fn() }} />,
@@ -119,4 +120,32 @@ describe('SignForm', () => {
     expect(button).toBeInTheDocument()
     expect(button).toBeDisabled()
   })
+})
+
+it('waits for the Safe App response before closing and does not submit twice', async () => {
+  let resolve!: () => void
+  const delivery = new Promise<void>((done) => {
+    resolve = done
+  })
+  const onSubmit = jest.fn(() => delivery)
+  const setTxFlow = jest.fn()
+  const signTx = jest.fn().mockResolvedValue({ txId: 'signed' })
+  const view = render(
+    <TxModalContext.Provider value={{ txFlow: undefined, setTxFlow, setFullWidth: jest.fn() }}>
+      <SignForm
+        isOwner
+        onSubmit={onSubmit}
+        txActions={{ signTx, executeTx: jest.fn() }}
+        safeTx={createMockSafeTransaction({ to: '0x1', data: '0x', operation: OperationType.Call })}
+      />
+    </TxModalContext.Provider>,
+  )
+  const button = view.getByText('Sign')
+  fireEvent.click(button)
+  fireEvent.click(button)
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('signed'))
+  expect(setTxFlow).not.toHaveBeenCalled()
+  expect(signTx).toHaveBeenCalledTimes(1)
+  resolve()
+  await waitFor(() => expect(setTxFlow).toHaveBeenCalledTimes(1))
 })

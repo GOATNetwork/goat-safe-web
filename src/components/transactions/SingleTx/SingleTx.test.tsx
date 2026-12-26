@@ -13,7 +13,8 @@ const SAFE_ADDRESS = '0x87a57cBf742CC1Fc702D0E9BF595b1E056693e2f'
 
 // Minimum mock to render <SingleTx />
 const txDetails = {
-  txId: 'multisig_0x87a57cBf742CC1Fc702D0E9BF595b1E056693e2f_0x236da79434c398bf98b204e6f3d93d',
+  // Stored transaction IDs are lowercase, links can contain a checksummed address.
+  txId: 'multisig_0x87a57cbf742cc1fc702d0e9bf595b1e056693e2f_0x236da79434c398bf98b204e6f3d93d',
   safeAddress: SAFE_ADDRESS,
   txInfo: {
     type: 'Custom',

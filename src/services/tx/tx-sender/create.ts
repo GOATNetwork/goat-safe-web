@@ -1,3 +1,4 @@
+import { GoatSafeSignature, isContractSignatureData } from '../safeSignature'
 import type { TransactionDetails } from '@/utils/transaction-guards'
 import type { AddOwnerTxParams, RemoveOwnerTxParams, SwapOwnerTxParams } from '@safe-global/protocol-kit'
 import type { MetaTransactionData, SafeTransaction, SafeTransactionDataPartial } from '@safe-global/safe-core-sdk-types'
@@ -73,7 +74,13 @@ export const createExistingTx = async (
   // Create a tx and add pre-approved signatures
   const safeTx = await createTx(txParams, txParams.nonce)
   Object.entries(signatures).forEach(([signer, data]) => {
-    safeTx.addSignature({ signer, data, staticPart: () => data, dynamicPart: () => '' })
+    safeTx.addSignature(
+      new GoatSafeSignature(
+        signer,
+        data,
+        isContractSignatureData(data, txDetails.contractSignatures?.[signer.toLowerCase()]),
+      ),
+    )
   })
 
   return safeTx

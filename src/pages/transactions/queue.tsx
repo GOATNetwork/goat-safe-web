@@ -1,3 +1,4 @@
+import { SignedFiles } from '@/components/transactions/SignedFiles'
 import type { NextPage } from 'next'
 import Head from 'next/head'
 import useTxQueue from '@/hooks/useTxQueue'
@@ -15,6 +16,9 @@ const Queue: NextPage = () => {
       <TxHeader />
 
       <main>
+        <Box mb={2}>
+          <SignedFiles />
+        </Box>
         <Box mb={4}>
           {/* The main queue of signed transactions */}
           <PaginatedTxns useTxns={useTxQueue} />

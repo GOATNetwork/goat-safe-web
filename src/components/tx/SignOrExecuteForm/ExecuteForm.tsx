@@ -1,6 +1,6 @@
 import useWalletCanPay from '@/hooks/useWalletCanPay'
 import madProps from '@/utils/mad-props'
-import { type ReactElement, type SyntheticEvent, useContext, useState } from 'react'
+import { type ReactElement, type SyntheticEvent, useContext, useState, useRef } from 'react'
 import { CircularProgress, Box, Button, CardActions, Divider } from '@mui/material'
 import classNames from 'classnames'
 
@@ -47,19 +47,27 @@ export const ExecuteForm = ({
   // Hooks
   const currentChain = useCurrentChain()
   const { executeTx } = txActions
-  const { setTxFlow } = useContext(TxModalContext)
+  const { setTxFlow, txFlow } = useContext(TxModalContext)
 
   // Estimate gas limit
-  const { gasLimit, gasLimitError } = useGasLimit(safeTx)
+  const { gasLimit, gasLimitError, execution, gasLimitLoading } = useGasLimit(safeTx)
   const [advancedParams, setAdvancedParams] = useAdvancedParams(gasLimit)
 
   // Check if transaction will fail
-  const { executionValidationError } = useIsValidExecution(safeTx, advancedParams.gasLimit)
+  const { executionValidationError, isValidExecution, isValidExecutionLoading } = useIsValidExecution(
+    execution,
+    advancedParams.gasLimit,
+  )
+
+  const submitted = useRef(false)
+  const [callbackError, setCallbackError] = useState<Error>()
 
   // On modal submit
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault()
 
+    if (submitted.current || submitDisabled) return
+    submitted.current = true
     setIsSubmittable(false)
     setSubmitError(undefined)
 
@@ -67,18 +75,25 @@ export const ExecuteForm = ({
 
     let executedTxId: string
     try {
-      executedTxId = await executeTx(txOptions, safeTx, txId)
+      executedTxId = await executeTx(txOptions, safeTx, txId, execution)
     } catch (_err) {
       const err = asError(_err)
       trackError(Errors._804, err)
+      submitted.current = false
       setIsSubmittable(true)
       setSubmitError(err)
       return
     }
 
     // On success
-    onSubmit?.(executedTxId, true)
-    setTxFlow(<SuccessScreenFlow txId={executedTxId} />, undefined, false)
+    try {
+      await onSubmit?.(executedTxId, true)
+    } catch (err) {
+      // The wallet operation already succeeded. Never retry it to deliver a callback.
+      setCallbackError(asError(err))
+      return
+    }
+    setTxFlow(<SuccessScreenFlow txId={executedTxId} />, undefined, false, txFlow)
   }
 
   const walletCanPay = useWalletCanPay({
@@ -88,7 +103,17 @@ export const ExecuteForm = ({
   })
 
   const cannotPropose = !isOwner && !onlyExecute
-  const submitDisabled = !safeTx || !isSubmittable || disableSubmit || isExecutionLoop || cannotPropose
+  const submitDisabled =
+    !safeTx ||
+    !isSubmittable ||
+    disableSubmit ||
+    isExecutionLoop ||
+    cannotPropose ||
+    !walletCanPay ||
+    !execution ||
+    gasLimitLoading ||
+    isValidExecutionLoading ||
+    isValidExecution !== true
 
   return (
     <>
@@ -102,6 +127,17 @@ export const ExecuteForm = ({
             gasLimitError={gasLimitError}
           />
         </div>
+        {execution && (
+          <Box my={2} sx={{ overflowWrap: 'anywhere' }}>
+            <strong>Signatures used for execution ({execution.signers.length})</strong>
+            {execution.signers.map((owner) => (
+              <div key={owner}>{owner}</div>
+            ))}
+          </Box>
+        )}
+        {isValidExecution === false && (
+          <ErrorMessage>The Safe returned false during simulation. Execution is disabled.</ErrorMessage>
+        )}
         {/* Error messages */}
         {cannotPropose ? (
           <NonOwnerError />
@@ -119,6 +155,11 @@ export const ExecuteForm = ({
             </ErrorMessage>
           )
         )}
+        {callbackError && (
+          <ErrorMessage error={callbackError}>
+            Wallet request submitted. Could not notify the app. Check the queue before retrying.
+          </ErrorMessage>
+        )}
         {submitError && (
           <Box mt={1}>
             <ErrorMessage error={submitError}>Error submitting the transaction. Please try again.</ErrorMessage>
@@ -130,7 +171,7 @@ export const ExecuteForm = ({
           <CheckWallet allowNonOwner={onlyExecute}>
             {(isOk) => (
               <Button variant="contained" type="submit" disabled={!isOk || submitDisabled} sx={{ minWidth: '112px' }}>
-                {!isSubmittable ? <CircularProgress size={20} /> : 'Execute'}
+                {!isSubmittable && !callbackError ? <CircularProgress size={20} /> : 'Execute'}
               </Button>
             )}
           </CheckWallet>
