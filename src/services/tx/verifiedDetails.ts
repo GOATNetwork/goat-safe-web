@@ -4,7 +4,7 @@ import { getWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { EternalSafeTransaction } from '@/store/addedTxsSlice'
 import { extractTxDetails } from './extractTxInfo'
 import { verifySignatures } from './txExecutionAdapter'
-import { check, isMessage, reviewCalls } from './batch/calls'
+import { check, reviewStoredCalls } from './batch/calls'
 import { buildMultisigTxId } from '@/utils/tx-id'
 import type { TransactionDetails } from '@/utils/transaction-guards'
 
@@ -16,24 +16,22 @@ export async function verifiedDetails(
   txId?: string,
 ): Promise<TransactionDetails> {
   if (safe.chainId !== GOAT_MAINNET_CHAIN_ID) return extractTxDetails(safeAddress, tx, safe, txId)
-  const describe = (details: TransactionDetails, version: string) => {
-    if (tx.data.operation !== 1) {
-      reviewCalls(tx.data, safe.chainId, version)
-      return details
-    }
-    if (isMessage(tx.data, version)) {
+  const describe = (details: TransactionDetails, version: string, nonce: number) => {
+    const calls = reviewStoredCalls(tx.data, safe.chainId, version, nonce)
+    if (tx.data.operation !== 1) return details
+    if (!calls.length) {
       details.isMessageTx = true
       return details
     }
-    details.batchCalls = reviewCalls(tx.data, safe.chainId, version)
+    details.batchCalls = calls
     if (details.txData) details.txData.trustedDelegateCallTarget = true
     return details
   }
   if (tx.data.nonce < safe.nonce) {
     const details = await extractTxDetails(safeAddress, tx, safe, txId)
-    // History may reference a target from an older Safe deployment.
+    // Keep unknown historical calldata visible without marking its target trusted.
     try {
-      return describe(details, safe.version ?? '')
+      return describe(details, safe.version ?? '', safe.nonce)
     } catch {
       return details
     }
@@ -54,7 +52,7 @@ export async function verifiedDetails(
     verified.timestamp = tx.timestamp
     const details = await extractTxDetails(safeAddress, verified, safe, id)
     if (quarantined.length) details.signatureIssues = quarantined
-    return describe(details, version)
+    return describe(details, version, nonce)
   } catch (e) {
     const details = await extractTxDetails(safeAddress, new EternalSafeTransaction(tx.data, {}, tx.timestamp), safe, id)
     return { ...details, verificationError: (e as Error).message }

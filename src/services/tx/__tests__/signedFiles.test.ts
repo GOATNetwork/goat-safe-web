@@ -3,7 +3,7 @@ import { verifyBackup } from '../backup'
 import { verifySignatures } from '../txExecutionAdapter'
 import { verifiedDetails } from '../verifiedDetails'
 import * as magic from '../txMagicLink'
-import { call, encodeBatch } from '../batch/calls'
+import { call, encodeBatch, messageData } from '../batch/calls'
 import { getGoatCanonicalDeployments } from '@/services/contracts/deployments'
 import { constants, type providers, utils, Wallet } from 'ethers'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
@@ -258,6 +258,93 @@ it('deletes only legacy Smart Link entries for the local site', async () => {
   )
   expect(cache.delete).toHaveBeenCalledTimes(1)
   expect(cache.delete).toHaveBeenCalledWith(requests[0], { ignoreVary: true })
+})
+
+describe('backup compatibility after a Safe upgrade', () => {
+  const calls = ['1', '2'].map((value) => call({ to: owners[1], value, data: '0x' }))
+  const original = { type: 'eip191', encoding: 'utf8', payload: 'test message' } as const
+  const signatures = { [owners[0]]: utils.joinSignature(wallets[0]._signingKey().signDigest(hash)) }
+  const safe = {
+    chainId,
+    version: '1.5.0',
+    threshold: 2,
+    nonce: 4,
+    owners: owners.map((value) => ({ value })),
+  } as SafeInfo
+  const proposal = (version: string, kind: 'batch' | 'message'): SafeTransactionData => {
+    const d = getGoatCanonicalDeployments(version)
+    const to = (kind === 'batch' ? d.multiSendCallOnly! : d.signMessageLib!).networkAddresses[chainId]
+    return { ...data, operation: 1, to, data: kind === 'batch' ? encodeBatch(calls) : messageData(original) }
+  }
+  const restore = async (data: SafeTransactionData, key = hash) => {
+    const source = { [chainId]: { [safeAddress]: { [key]: { data, signatures, timestamp: 1 } } } }
+    const result = await verifyBackup(rpc(0, safe.nonce), source, {})
+    return result[chainId][safeAddress][key]
+  }
+  afterEach(() => jest.restoreAllMocks())
+
+  it.each([
+    ['1.3.0', 'batch'],
+    ['1.3.0', 'message'],
+    ['1.4.1', 'batch'],
+    ['1.4.1', 'message'],
+  ] as const)('restores a past %s %s without inferring execution or allowing reuse', async (version, kind) => {
+    jest.spyOn(magic, 'transactionKey').mockResolvedValue(hash)
+    const past = proposal(version, kind)
+    const record = await restore(past)
+    expect(record).toMatchObject({ data: past, signatures, timestamp: 1 })
+    const restored = EternalSafeTransaction.fromRecord(record)
+    const details = await verifiedDetails(safeAddress, restored, safe, hash)
+    expect(details.executedAt).toBeUndefined()
+    expect(details.txHash).toBeUndefined()
+    if (kind === 'batch') expect(details.batchCalls).toEqual(calls)
+    else expect(details.isMessageTx).toBe(true)
+    const provider = rpc(0, safe.nonce)
+    await expect(prepareSignedFile(provider, scope, restored)).rejects.toThrow('Safe nonce already used')
+    await expect(prepareExecution(provider, scope, restored, owners[1])).rejects.toThrow('Safe nonce changed')
+  })
+
+  it.each(['batch', 'message'] as const)(
+    'requires the current %s target for pending and future nonces',
+    async (kind) => {
+      for (const nonce of [safe.nonce, safe.nonce + 1]) {
+        await expect(restore({ ...proposal('1.4.1', kind), nonce })).rejects.toThrow()
+        const live = { ...proposal('1.5.0', kind), nonce }
+        await expect(restore(live)).resolves.toMatchObject({ data: live, signatures })
+      }
+    },
+  )
+
+  it('keeps hash, target, value and canonical encoding checks for past records', async () => {
+    const batch = proposal('1.4.1', 'batch')
+    const message = proposal('1.4.1', 'message')
+    const multi = getGoatCanonicalDeployments('1.4.1').multiSend!.networkAddresses[chainId]
+    await expect(restore(batch, utils.id('wrong key'))).rejects.toThrow('Wrong transaction hash')
+    for (const invalid of [
+      { ...batch, to: multi },
+      { ...batch, to: owners[1] },
+      { ...batch, value: '1' },
+      { ...batch, data: batch.data + '00' },
+      { ...message, value: '1' },
+      { ...message, data: batch.data },
+      { ...message, data: message.data + '00' },
+      {
+        ...message,
+        data: new utils.Interface(['function signMessage(bytes)']).encodeFunctionData('signMessage', ['0xab']),
+      },
+    ]) {
+      await expect(restore(invalid)).rejects.toThrow()
+    }
+  })
+
+  it('keeps unrecognized historical data visible without marking it as a trusted batch or message', async () => {
+    jest.spyOn(magic, 'transactionKey').mockResolvedValue(hash)
+    const unknown = { ...proposal('1.4.1', 'batch'), to: owners[1] }
+    const details = await verifiedDetails(safeAddress, new EternalSafeTransaction(unknown, {}, 1), safe, hash)
+    expect(details.txData).toMatchObject({ hexData: unknown.data, trustedDelegateCallTarget: false })
+    expect(details.batchCalls).toBeUndefined()
+    expect(details.isMessageTx).toBeUndefined()
+  })
 })
 
 describe('independent owner verification', () => {

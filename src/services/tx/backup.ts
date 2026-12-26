@@ -1,7 +1,7 @@
 import { utils, type providers } from 'ethers'
 import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
 import { type AddedTxsState, EternalSafeTransaction, type StoredSafeTransaction } from '@/store/addedTxsSlice'
-import { check, address, reviewCalls, isMessage } from './batch/calls'
+import { check, address, reviewStoredCalls } from './batch/calls'
 import { verifySignatures, signatureType } from './txExecutionAdapter'
 
 export async function verifyBackup(
@@ -23,7 +23,7 @@ export async function verifyBackup(
         const tx = EternalSafeTransaction.fromRecord(record)
         const state = await verifySignatures(provider, { chainId, safeAddress }, tx)
         check(state.hash.toLowerCase() === hash, 'Wrong transaction hash in backup')
-        if (!isMessage(tx.data, state.version)) reviewCalls(tx.data, chainId, state.version)
+        reviewStoredCalls(state.verified.data, chainId, state.version, state.nonce)
         const prev = queue[hash]
         const prior =
           prev && (await verifySignatures(provider, { chainId, safeAddress }, EternalSafeTransaction.fromRecord(prev)))

@@ -133,27 +133,48 @@ export const messageData = (preimage: Preimage) => library.encodeFunctionData('s
 const targets = (version: string) => addresses[versions.indexOf(version.split('+')[0])]
 export const isMessage = (tx: SafeTransactionData, version: string) =>
   tx.operation === 1 && tx.to.toLowerCase() === targets(version)?.message
-export const reviewCalls = (tx: SafeTransactionData, chainId: string, version: string, preimage?: Preimage): Call[] => {
+
+// An empty list denotes a SignMessageLib digest. A batch must contain at least one CALL.
+const decodeCalls = (tx: SafeTransactionData, chainId: string, deployment?: (typeof addresses)[number]): Call[] => {
   const data = raw(tx.data)
   check(utils.hexDataLength(data) <= maxBytes, 'Transaction exceeds 128 KiB')
-  if (tx.operation === 0) {
-    check(!preimage, 'Unexpected message metadata')
-    return [call(tx)]
-  }
+  if (tx.operation === 0) return [call(tx)]
   check(
-    chainId === network && tx.operation === 1 && integer(tx.value) === '0' && targets(version),
+    chainId === network && tx.operation === 1 && integer(tx.value) === '0' && deployment,
     'Unsupported delegate call',
   )
-  if (isMessage(tx, version)) {
-    if (!preimage) throw new Error('Provide the original message to verify this transaction.')
-    check(messageData(preimage) === data, 'Message does not match the transaction')
+  const target = address(tx.to).toLowerCase()
+  if (target === deployment?.message) {
+    const [digest] = library.decodeFunctionData('signMessage', data)
+    check(
+      utils.isHexString(digest, 32) && library.encodeFunctionData('signMessage', [digest]) === data,
+      'Invalid SignMessageLib digest encoding',
+    )
     return []
   }
-  check(
-    !preimage && address(tx.to).toLowerCase() === targets(version).batch,
-    'Only MultiSendCallOnly batches are supported',
-  )
+  check(target === deployment?.batch, 'Only MultiSendCallOnly batches are supported')
   return decodeMultiSendStrict(data)
+}
+
+// Storage and display only. A consumed nonce allows an older deployment, but
+// does not prove execution of this particular proposal or verify message text.
+export const reviewStoredCalls = (tx: SafeTransactionData, chainId: string, version: string, safeNonce: number) => {
+  if (tx.operation === 1 && tx.nonce < safeNonce) {
+    const target = address(tx.to).toLowerCase()
+    const deployment = addresses.find((d) => d.batch === target || d.message === target)
+    return decodeCalls(tx, chainId, deployment)
+  }
+  return decodeCalls(tx, chainId, targets(version))
+}
+
+export const reviewCalls = (tx: SafeTransactionData, chainId: string, version: string, preimage?: Preimage): Call[] => {
+  const calls = decodeCalls(tx, chainId, targets(version))
+  if (calls.length) check(!preimage, 'Unexpected message metadata')
+  else {
+    if (!preimage) throw new Error('Provide the original message to verify this transaction.')
+    check(messageData(preimage) === tx.data.toLowerCase(), 'Message does not match the transaction')
+  }
+  return calls
 }
 export const sameCalls = (left: Call[], right: Call[]) =>
   left.length === right.length &&
