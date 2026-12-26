@@ -5,7 +5,7 @@ import { SafeTxContext } from '@/components/tx-flow/SafeTxProvider'
 import TxLayout from '@/components/tx-flow/common/TxLayout'
 import SignOrExecuteForm from '@/components/tx/SignOrExecuteForm'
 import { createTx, createMultiSendCallOnlyTx } from '@/services/tx/tx-sender'
-import { exportBuilder, importBuilder, type DraftCall } from '@/services/tx/batch/builder'
+import { exportBuilder, exportDraftCopy, importBuilder, type DraftCall } from '@/services/tx/batch/builder'
 import { checkCalls, fileLimit, reviewCalls, sameCalls } from '@/services/tx/batch/calls'
 import { BatchDraftStorage, type Draft, sameVersion } from '@/services/tx/batch/draft'
 import { CallEditor } from './CallEditor'
@@ -162,7 +162,12 @@ function Batch({ safeAddress }: { safeAddress: string }) {
     try {
       const link = document.createElement('a')
       link.download = 'goat-' + safeAddress.slice(0, 8) + '.batch.json'
-      link.href = URL.createObjectURL(new Blob([exportBuilder(calls, safeAddress)], { type: 'application/json' }))
+      const copy = conflict
+        ? exportDraftCopy(calls, safeAddress)
+        : { text: exportBuilder(calls, safeAddress), rawOnly: false }
+      if (copy.rawOnly)
+        setError('Exported all call bytes. ABI fields could not be safely included. Keep this tab open to edit them.')
+      link.href = URL.createObjectURL(new Blob([copy.text], { type: 'application/json' }))
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     } catch (e) {

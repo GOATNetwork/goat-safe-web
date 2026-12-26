@@ -7,13 +7,11 @@ import useWallet from '@/hooks/wallets/useWallet'
 import useIsPending from '@/hooks/useIsPending'
 import IconButton from '@mui/material/IconButton'
 import CheckIcon from '@mui/icons-material/Check'
-import TxShareLink from '../TxShareLink'
 import CheckWallet from '@/components/common/CheckWallet'
 import { useSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import { getTxButtonTooltip } from '@/components/transactions/utils'
 import { TxModalContext } from '@/components/tx-flow'
 import { ConfirmTxFlow } from '@/components/tx-flow/flows'
-import { useSafeTransactionFromDetails } from '@/hooks/useConvertTx'
 const SignTxButton = ({
   txSummary,
   txDetails,
@@ -29,9 +27,8 @@ const SignTxButton = ({
   const isPending = useIsPending(txSummary.id)
   const safeSDK = useSafeSDK()
 
-  const safeTx = useSafeTransactionFromDetails(txDetails)
   const confirmTooltipTitle = getTxButtonTooltip('Confirm', { hasSafeSDK: !!safeSDK })
-  if (!isSignable || isPending || !safeSDK) return compact && safeTx ? <TxShareLink safeTx={safeTx} /> : <></>
+  if (!isSignable || isPending || !safeSDK) return <></>
   const onClick = (event: SyntheticEvent) => {
     event.stopPropagation()
     event.preventDefault()

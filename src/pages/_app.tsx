@@ -1,4 +1,5 @@
 import { SentryErrorBoundary } from '@/services/sentry' // needs to be imported first
+import { FileHandoffProvider } from '@/components/transactions/FileHandoff'
 import { useOnChainApprovals } from '@/hooks/useOnChainApprovals'
 import { useEffect, type ReactNode, type ReactElement } from 'react'
 import { registerSafeWorker } from '@/services/tx/smartLinkCache'
@@ -71,7 +72,7 @@ export const AppProviders = ({ children }: { children: ReactNode | ReactNode[] }
               <WalletConnectProvider>
                 <ConfirmationDialogProvider>
                   <TxModalProvider>
-                    {children}
+                    <FileHandoffProvider>{children}</FileHandoffProvider>
                     <WalletConnectTransactionHandler />
                   </TxModalProvider>
                 </ConfirmationDialogProvider>

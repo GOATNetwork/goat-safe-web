@@ -4,7 +4,7 @@ import { Contract, constants, type providers, utils } from 'ethers'
 import type { SafeSignature, SafeTransaction, SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import { generatePreValidatedSignature } from '@safe-global/protocol-kit/dist/src/utils'
 import { EternalSafeTransaction } from '@/store/addedTxsSlice'
-import { GoatSafeSignature, isContractSignatureData } from './safeSignature'
+import { eoaType, GoatSafeSignature, isContractSignatureData } from './safeSignature'
 
 const fields = 'address,uint256,bytes,uint8,uint256,uint256,uint256,address,address'
 const safeABI = [
@@ -53,9 +53,18 @@ export const signatureType = (sig: SafeSignature) => {
 
 export type SafeScope = { chainId: string; safeAddress: string }
 
-export const verifySignatures = async (provider: providers.Provider, scope: SafeScope, tx: SafeTransaction) => {
-  if (tx instanceof EternalSafeTransaction && tx.invalidSignatures)
-    throw new Error('Duplicate or invalid stored signatures')
+export type SignatureIssue = {
+  owner: string
+  reason: 'invalid' | 'not_owner' | 'pending_rpc' | 'conflict'
+  message: string
+}
+
+export const verifySignatures = async (
+  provider: providers.Provider,
+  scope: SafeScope,
+  tx: SafeTransaction,
+  mode: 'isolate' | 'strict' = 'isolate',
+) => {
   const { chainId, safeAddress } = scope
   if (String((await provider.getNetwork()).chainId) !== chainId) throw new Error('Wrong RPC network')
   const safe = new Contract(safeAddress, safeABI, provider)
@@ -73,52 +82,95 @@ export const verifySignatures = async (provider: providers.Provider, scope: Safe
   const threshold = thresholdBN.toNumber()
   if (!threshold || threshold > owners.length) throw new Error('Invalid Safe threshold')
   const verified = new EternalSafeTransaction(data, {}, Date.now())
+  // Safe identity and threshold are mandatory. An unavailable approval for one
+  // owner must never invent a vote or discard evidence for another owner.
+  const quarantined: SignatureIssue[] = []
+  const unavailable = new Set<string>()
   const approved = await Promise.all(
-    owners.map(async (owner) => ((await safe.approvedHashes(owner, hash, read)).gt(0) ? owner : undefined)),
+    owners.map(async (owner) => {
+      try {
+        return (await safe.approvedHashes(owner, hash, read)).gt(0) ? owner : undefined
+      } catch {
+        unavailable.add(owner)
+        return undefined
+      }
+    }),
   )
+  function exclude(issue: SignatureIssue) {
+    if (mode === 'strict') throw new Error(issue.message)
+    quarantined.push(issue)
+  }
+  if (tx instanceof EternalSafeTransaction) {
+    for (const owner of tx.invalidSigners)
+      exclude({ owner, reason: 'invalid', message: 'Duplicate or invalid stored signature' })
+  }
   for (const [key, signature] of tx.signatures) {
-    const owner = utils.getAddress(signature.signer).toLowerCase()
-    if (key.toLowerCase() !== owner || !owners.includes(owner) || verified.signatures.has(owner)) {
-      throw new Error('Unknown or duplicate Safe owner')
-    }
-    const bytes = signature.data.toLowerCase()
-    if (!/^0x([a-f0-9]{2})*$/.test(bytes)) throw new Error('Malformed signature')
-    // Old backups did not tag short ERC-1271 payloads. A contract owner
-    // must validate the original bytes, including when the last byte is 01.
-    const legacy = tx instanceof EternalSafeTransaction && tx.legacySigners.has(owner)
-    const approvedSlot = approved.includes(owner) && bytes === generatePreValidatedSignature(owner).data.toLowerCase()
-    const type =
-      legacy &&
-      !approvedSlot &&
-      !isDynamic(signature) &&
-      provider.getCode &&
-      (await provider.getCode(owner, blockTag)) !== '0x'
-        ? 'eip1271'
-        : signatureType(signature)
-    const sig = new GoatSafeSignature(owner, bytes, type === 'eip1271')
-    if (type === 'approved_hash') {
-      if (!approved.includes(owner) || bytes !== generatePreValidatedSignature(owner).data.toLowerCase()) {
-        throw new Error('Missing on-chain approval')
+    const owner = key.toLowerCase()
+    let reason: SignatureIssue['reason'] = 'invalid'
+    try {
+      if (utils.getAddress(signature.signer).toLowerCase() !== owner || verified.signatures.has(owner))
+        throw new Error('Invalid or duplicate signer')
+      if (!owners.includes(owner)) {
+        reason = 'not_owner'
+        throw new Error('Unknown or duplicate Safe owner')
       }
-    } else if (type === 'eip1271') {
-      const packed = sig.staticPart('41') + sig.dynamicPart() // Offset 0x41 = one 65-byte static entry
-      if (version.split('+')[0] === '1.5.0') {
-        await safe['checkNSignatures(address,bytes32,bytes,uint256)'](constants.AddressZero, hash, packed, 1, read)
-      } else {
-        const preimage = await safe.encodeTransactionData(...args(data), data.nonce, read)
-        await safe['checkNSignatures(bytes32,bytes,bytes,uint256)'](hash, preimage, packed, 1, read)
-      }
-    } else {
-      const digest = type === 'eth_sign' ? utils.hashMessage(utils.arrayify(hash)) : hash
-      const ecdsa = type === 'eth_sign' ? bytes.slice(0, -2) + (bytes.endsWith('1f') ? '1b' : '1c') : bytes
-      if (utils.recoverAddress(digest, ecdsa).toLowerCase() !== owner) throw new Error('Invalid owner signature')
+      const bytes = signature.data.toLowerCase()
+      if (!/^0x([a-f0-9]{2})*$/.test(bytes)) throw new Error('Malformed signature')
+      const legacy = tx instanceof EternalSafeTransaction && tx.legacySigners.has(owner)
+      const declared = tx instanceof EternalSafeTransaction ? tx.declaredTypes[owner] : undefined
+      const slot = bytes === generatePreValidatedSignature(owner).data.toLowerCase()
+      let type: ReturnType<typeof signatureType>
+      if (legacy && !isDynamic(signature)) {
+        const eoa = eoaType(hash, owner, bytes)
+        if (eoa) type = eoa
+        else if (slot && approved.includes(owner)) type = 'approved_hash'
+        else {
+          reason = 'pending_rpc'
+          const code = await provider.getCode(owner, blockTag)
+          reason = 'invalid'
+          type = code !== '0x' ? 'eip1271' : signatureType(signature)
+        }
+      } else type = signatureType(signature)
+      if (declared && declared !== type) throw new Error('Stored signature type mismatch')
+      const sig = new GoatSafeSignature(owner, bytes, type === 'eip1271')
+      if (type === 'approved_hash') {
+        if (unavailable.has(owner)) reason = 'pending_rpc'
+        if (!approved.includes(owner) || !slot) throw new Error('Missing on-chain approval')
+      } else if (type === 'eip1271') {
+        const packed = sig.staticPart('41') + sig.dynamicPart()
+        reason = 'pending_rpc'
+        try {
+          if (version.split('+')[0] === '1.5.0') {
+            await safe['checkNSignatures(address,bytes32,bytes,uint256)'](constants.AddressZero, hash, packed, 1, read)
+          } else {
+            const preimage = await safe.encodeTransactionData(...args(data), data.nonce, read)
+            await safe['checkNSignatures(bytes32,bytes,bytes,uint256)'](hash, preimage, packed, 1, read)
+          }
+        } catch (e) {
+          if ((e as { code?: string })?.code === 'CALL_EXCEPTION') reason = 'invalid'
+          throw e
+        }
+      } else if (eoaType(hash, owner, bytes) !== type) throw new Error('Invalid owner signature')
+      verified.addSignature(sig)
+      verified.declaredTypes[owner] = type
+    } catch (e) {
+      exclude({
+        owner,
+        reason,
+        message: reason === 'pending_rpc' ? 'Could not verify signature via RPC' : (e as Error).message,
+      })
     }
-    verified.addSignature(sig)
   }
-  for (const owner of approved) {
-    if (owner && !verified.signatures.has(owner)) verified.addSignature(generatePreValidatedSignature(owner))
+  const storedOwners = Array.from(verified.signatures.keys())
+  for (const owner of owners) {
+    if (unavailable.has(owner) && !verified.signatures.has(owner) && !quarantined.some((x) => x.owner === owner))
+      quarantined.push({ owner, reason: 'pending_rpc', message: 'Cannot check on-chain approval' })
+    if (approved.includes(owner) && !verified.signatures.has(owner)) {
+      verified.addSignature(generatePreValidatedSignature(owner))
+      verified.declaredTypes[owner] = 'approved_hash'
+    }
   }
-  return { verified, threshold, owners, hash, version, nonce: nonce.toNumber(), approved }
+  return { verified, threshold, owners, hash, version, nonce: nonce.toNumber(), approved, quarantined, storedOwners }
 }
 
 export const selectExecutionSignatures = (

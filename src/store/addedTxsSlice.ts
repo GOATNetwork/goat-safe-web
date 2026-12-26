@@ -4,12 +4,14 @@ import { createSelector, createSlice, type PayloadAction } from '@reduxjs/toolki
 import type { RootState } from '.'
 import type { SafeTransactionData, SafeTransaction } from '@safe-global/safe-core-sdk-types'
 import EthSafeTransaction from '@safe-global/protocol-kit/dist/src/utils/transactions/SafeTransaction'
-import { GoatSafeSignature, isContractSignatureData } from '@/services/tx/safeSignature'
+import type { SignatureIssue } from '@/services/tx/txExecutionAdapter'
+import { eoaType, GoatSafeSignature, isContractSignatureData } from '@/services/tx/safeSignature'
 
 export class EternalSafeTransaction extends EthSafeTransaction {
   timestamp: number
   readonly legacySigners = new Set<string>()
-  invalidSignatures = false
+  readonly invalidSigners = new Set<string>()
+  readonly declaredTypes: NonNullable<StoredSafeTransaction['signatureTypes']>
 
   constructor(
     data: SafeTransactionData,
@@ -20,19 +22,41 @@ export class EternalSafeTransaction extends EthSafeTransaction {
   ) {
     super(data)
     this.timestamp = timestamp
+    this.declaredTypes = { ...types }
     for (const [signer, sigData] of Object.entries(signatures)) {
       const key = signer.toLowerCase()
-      if (this.signatures.has(key) || typeof sigData !== 'string') {
-        this.invalidSignatures = true
+      if (
+        this.signatures.has(key) ||
+        this.invalidSigners.has(key) ||
+        typeof sigData !== 'string' ||
+        !/^0x[0-9a-f]{40}$/.test(key)
+      ) {
+        this.invalidSigners.add(key)
+        this.signatures.delete(key)
         continue
       }
-      if (!types?.[key] && contractSignatures?.[key] === undefined) this.legacySigners.add(key)
+      if (!types?.[key] && contractSignatures?.[key] !== true && contractSignatures?.[signer] !== true)
+        this.legacySigners.add(key)
       const isContract = isContractSignatureData(
         sigData,
         types?.[key] ? types[key] === 'eip1271' : contractSignatures?.[key] ?? contractSignatures?.[signer],
       )
       this.addSignature(new GoatSafeSignature(signer, sigData, isContract))
     }
+  }
+
+  static fromRecord(record: StoredSafeTransaction) {
+    const { data, timestamp, contractSignatures } = record
+    const signatures = { ...record.signatures }
+    const types = { ...record.signatureTypes }
+    // Retry isolated evidence when no newer signature occupies the slot.
+    for (const entry of record.isolated ?? []) {
+      if (!Object.keys(signatures).some((owner) => owner.toLowerCase() === entry.owner)) {
+        signatures[entry.owner] = entry.data
+        if (entry.type) types[entry.owner] = entry.type
+      }
+    }
+    return new EternalSafeTransaction({ ...data }, signatures, timestamp, contractSignatures, types)
   }
 
   override encodedSignatures(): string {
@@ -55,6 +79,7 @@ export type StoredSafeTransaction = {
   signatures: Record<string, string>
   contractSignatures?: Record<string, boolean>
   signatureTypes?: Record<string, 'eip1271' | 'eth_sign' | 'eip712' | 'approved_hash'>
+  isolated?: Array<SignatureIssue & { data: string; type?: 'eip1271' | 'eth_sign' | 'eip712' | 'approved_hash' }>
   approvals?: Record<string, PendingApproval & { status: ApprovalStatus }>
   timestamp: number
 }
@@ -109,9 +134,17 @@ export const addedTxsSlice = createSlice({
     },
     addOrUpdateTx: (
       state,
-      { payload }: PayloadAction<{ chainId: string; safeAddress: string; tx: SafeTransaction; txKey: string }>,
+      {
+        payload,
+      }: PayloadAction<{
+        chainId: string
+        safeAddress: string
+        tx: SafeTransaction
+        txKey: string
+        checkedIssues?: SignatureIssue[]
+      }>,
     ) => {
-      const { chainId, safeAddress, tx, txKey } = payload
+      const { chainId, safeAddress, tx, txKey, checkedIssues = [] } = payload
 
       state[chainId] ??= {}
       state[chainId][safeAddress] ??= {}
@@ -127,15 +160,38 @@ export const addedTxsSlice = createSlice({
       const contractSignatures: Record<string, boolean> = state[chainId][safeAddress][txKey]?.contractSignatures ?? {}
       const types: NonNullable<StoredSafeTransaction['signatureTypes']> =
         state[chainId][safeAddress][txKey]?.signatureTypes ?? {}
+      const isolated = state[chainId][safeAddress][txKey]?.isolated ?? []
       for (const [rawKey, signature] of tx.signatures.entries()) {
         const signer = rawKey.toLowerCase()
-        const existing = Object.keys(signatures).find((k) => k.toLowerCase() === signer)
+        if (!/^0x[0-9a-f]{40}$/.test(signer) || signer !== signature.signer.toLowerCase()) continue
+        const existing = Object.keys(signatures).filter((k) => k.toLowerCase() === signer)
+        const issue = checkedIssues.find((item) => item.owner === signer)
+        const declared = tx instanceof EternalSafeTransaction ? tx.declaredTypes[signer] : undefined
+        const eoa = eoaType(txKey, signer, signature.data)
+        const replacement = issue && (declared || eoa)
         if (
-          signer !== signature.signer.toLowerCase() ||
-          (existing && signatures[existing].toLowerCase() !== signature.data.toLowerCase())
+          existing.some(
+            (k) => typeof signatures[k] !== 'string' || signatures[k].toLowerCase() !== signature.data.toLowerCase(),
+          ) &&
+          !replacement
         )
           continue
-        if (existing && existing !== signer) delete signatures[existing]
+        for (const key of existing) {
+          if (
+            replacement &&
+            issue &&
+            typeof signatures[key] === 'string' &&
+            signatures[key] !== signature.data &&
+            !isolated.some((item) => item.owner === signer && item.data === signatures[key])
+          ) {
+            isolated.push({ ...issue, data: signatures[key], type: types[signer] })
+          }
+          delete signatures[key]
+        }
+        if (replacement) {
+          delete types[signer]
+          delete contractSignatures[signer]
+        }
         signatures[signer] = signature.data
         const isContract = isContractSignatureData(
           signature.data,
@@ -144,9 +200,10 @@ export const addedTxsSlice = createSlice({
         if (isContract) {
           contractSignatures[signer] = true
           types[signer] = 'eip1271'
-        } else if (signature.data.length === 132) {
-          const suffix = signature.data.slice(-2).toLowerCase()
-          types[signer] = suffix === '01' ? 'approved_hash' : suffix === '1f' || suffix === '20' ? 'eth_sign' : 'eip712'
+        } else if (eoa) {
+          types[signer] = eoa
+        } else if (declared === 'approved_hash') {
+          types[signer] = 'approved_hash'
         }
       }
 
@@ -157,6 +214,7 @@ export const addedTxsSlice = createSlice({
         signatures,
         ...(Object.keys(contractSignatures).length > 0 ? { contractSignatures } : {}),
         timestamp,
+        ...(isolated.length ? { isolated } : {}),
         ...(Object.keys(types).length ? { signatureTypes: types } : {}),
         ...(state[chainId][safeAddress][txKey]?.approvals
           ? { approvals: state[chainId][safeAddress][txKey].approvals }
@@ -204,13 +262,7 @@ export const selectAddedTxs = createSelector(
       [txKey: string]: EternalSafeTransaction
     } = {}
     Object.keys(loaded).forEach((key) => {
-      result[key] = new EternalSafeTransaction(
-        loaded[key].data,
-        loaded[key].signatures,
-        loaded[key].timestamp,
-        loaded[key].contractSignatures,
-        loaded[key].signatureTypes,
-      )
+      result[key] = EternalSafeTransaction.fromRecord(loaded[key])
     })
     return result
   },
@@ -226,12 +278,6 @@ export const selectAddedTx = createSelector(
     if (!loaded) {
       return
     }
-    return new EternalSafeTransaction(
-      loaded.data,
-      loaded.signatures,
-      loaded.timestamp,
-      loaded.contractSignatures,
-      loaded.signatureTypes,
-    )
+    return EternalSafeTransaction.fromRecord(loaded)
   },
 )

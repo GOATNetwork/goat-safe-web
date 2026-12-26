@@ -19,6 +19,7 @@ export type Submission = {
   submittedBlock: number
   submittedAt: number
   replacement?: string
+  nextBlock?: number
   status: Outcome
   draft?: DraftVersion
 }
@@ -56,7 +57,7 @@ const memory = new Map<string, Submission>()
 export const readSubmission = (chain: string, id: string) =>
   memory.get(key(chain, id)) ?? local.getItem<Submission>(key(chain, id))
 export const submissionEvent = 'goat-safe-execution'
-export const pending = (s: Submission) => s.status === 'pending' || s.status === 'unverified'
+export const pending = (s: Submission) => s.status === 'pending'
 const save = (s: Submission) => {
   const name = key(s.chainId, s.txId)
   const ok = local.trySetItem(name, s).ok
@@ -69,11 +70,11 @@ const completed = new Set<string>()
 const conclude = (s: Submission, status: Outcome, hash?: string) => {
   if (completed.has(s.hash)) return
   const current = readSubmission(s.chainId, s.txId)
-  if (current && current.hash !== s.hash) return
+  if (current && (current.hash !== s.hash || (!pending(current) && current.status !== 'unverified'))) return
   if (hash && hash !== s.hash) s.replacement = hash
   s.status = status
   save(s)
-  if (pending(s)) return
+  if (pending(s) || status === 'unverified') return
   completed.add(s.hash)
   const { txId, safeAddress } = s
   if (status === 'success') {
@@ -106,8 +107,54 @@ export function watchSubmission(s: Submission, response: providers.TransactionRe
       // Timeout or RPC failure leaves the journal pending for the polling path.
     })
 }
-export async function recoverSubmission(provider: providers.JsonRpcProvider, s: Submission) {
-  if (!pending(s) || String((await provider.getNetwork()).chainId) !== s.chainId) return
+// Some RPC endpoints retain receipts and logs but prune historical account
+// state. Scan bounded ranges, then verify the matching receipt independently.
+async function findExecution(provider: providers.JsonRpcProvider, s: Submission, tip: number) {
+  const iface = interfaces[s.version === '1.3.0' ? 0 : 1]
+  const topics = ['ExecutionSuccess', 'ExecutionFailure'].map((name) => iface.getEventTopic(name))
+  const fromBlock = s.nextBlock ?? s.submittedBlock
+  if (fromBlock > tip) return false
+  const toBlock = Math.min(tip, fromBlock + 1999)
+  const logs = await provider.getLogs({
+    address: s.safeAddress,
+    fromBlock,
+    toBlock,
+    topics: s.version === '1.3.0' ? [topics] : [topics, s.expected],
+  })
+  const hashes = new Set<string>()
+  for (const log of logs) {
+    if (log.removed || log.address.toLowerCase() !== s.safeAddress.toLowerCase()) continue
+    try {
+      if (iface.parseLog(log).args.txHash.toLowerCase() === s.expected.toLowerCase()) hashes.add(log.transactionHash)
+    } catch {
+      /* Ignore unrelated or malformed logs. */
+    }
+  }
+  if (hashes.size > 1) {
+    conclude(s, 'unverified')
+    return true
+  }
+  for (const hash of hashes) {
+    const receipt = await provider.getTransactionReceipt(hash)
+    const result =
+      receipt && receipt.transactionHash.toLowerCase() === hash.toLowerCase()
+        ? receiptOutcome(s, receipt)
+        : 'unverified'
+    if (result === 'success' || result === 'failure') conclude(s, result, hash)
+    else conclude(s, 'unverified')
+    return true
+  }
+  if (toBlock < tip) {
+    conclude({ ...s, nextBlock: toBlock + 1 }, 'pending')
+    return true
+  }
+  return false
+}
+
+export async function recoverSubmission(provider: providers.JsonRpcProvider, s: Submission, manual = false) {
+  if (!pending(s) && !(manual && s.status === 'unverified')) return
+  if (String((await provider.getNetwork()).chainId) !== s.chainId) throw new Error('Wrong RPC network')
+  if (manual) s = { ...s, nextBlock: undefined }
   const hash = s.replacement ?? s.hash
   const receipt = await provider.getTransactionReceipt(hash)
   if (receipt) {
@@ -129,22 +176,48 @@ export async function recoverSubmission(provider: providers.JsonRpcProvider, s: 
   }
   if (s.nonce === undefined) {
     const tx = await provider.getTransaction(hash)
-    if (tx?.from && tx.nonce != null) conclude({ ...s, sender: tx.from, nonce: tx.nonce }, 'pending')
+    if (tx?.from && tx.nonce != null) {
+      conclude({ ...s, sender: tx.from, nonce: tx.nonce }, 'pending')
+      return
+    }
+  }
+  const consumed =
+    s.nonce !== undefined && !!s.sender && (await provider.getTransactionCount(s.sender, 'latest')) > s.nonce
+  if (!consumed && s.nonce !== undefined && !manual) return
+  const tip = await provider.getBlockNumber()
+  let unavailable = false
+  try {
+    if (await findExecution(provider, s, tip)) return
+  } catch {
+    // A restricted eth_getLogs endpoint may still provide historical nonces.
+    unavailable = true
+  }
+  if (!consumed || s.nonce === undefined) {
+    if (unavailable || manual || Date.now() - s.submittedAt > 24 * 60 * 60 * 1000) conclude(s, 'unverified')
+    else if (tip >= s.submittedBlock) conclude({ ...s, nextBlock: Math.max(s.submittedBlock, tip - 2) }, 'pending')
     return
   }
-  if (!s.sender || (await provider.getTransactionCount(s.sender, 'latest')) <= s.nonce) return
-  const tip = await provider.getBlockNumber()
-  // Binary search the first block where this account nonce was consumed.
-  let low = s.submittedBlock,
-    high = tip
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2)
-    if ((await provider.getTransactionCount(s.sender, mid)) > s.nonce) high = mid
-    else low = mid + 1
+  // A nonce change alone cannot distinguish a cancellation from a Safe
+  // execution. Find the actual replacement (including a reverted transaction).
+  try {
+    let low = s.submittedBlock,
+      high = tip
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if ((await provider.getTransactionCount(s.sender, mid)) > s.nonce) high = mid
+      else low = mid + 1
+    }
+    const block = await provider.getBlockWithTransactions(low)
+    const tx = block.transactions.find((t) => t.from.toLowerCase() === s.sender.toLowerCase() && t.nonce === s.nonce)
+    if (tx && tx.hash !== hash) {
+      conclude(s, 'pending', tx.hash)
+      return
+    }
+  } catch {
+    // The node may have pruned account state. Do not poll the same
+    // unavailable block indefinitely or infer success from the sender nonce.
   }
-  const block = await provider.getBlockWithTransactions(low)
-  const tx = block.transactions.find((t) => t.from.toLowerCase() === s.sender.toLowerCase() && t.nonce === s.nonce)
-  if (tx && tx.hash !== hash) conclude(s, 'pending', tx.hash)
+  conclude(s, 'unverified')
 }
 
 export function resumeExecutions(provider: providers.JsonRpcProvider, chain: string) {

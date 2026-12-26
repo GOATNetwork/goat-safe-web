@@ -61,11 +61,15 @@ export const ImportDialog = ({
   const [failure, setFailure] = useState('')
   const handleImport = async () => {
     if (checking) return
+    let hasIsolated = false
     if (addedTxs) {
       setChecking(true)
       try {
         const previous = dispatch((_, get) => get().addedTxs)
         const checked = await verifyBackup(getWeb3ReadOnly(), addedTxs, previous)
+        hasIsolated = Object.values(checked).some((safes) =>
+          Object.values(safes).some((queue) => Object.values(queue).some((record) => !!record.isolated?.length)),
+        )
         dispatch((save, get) => {
           if (get().addedTxs !== previous) throw new Error('Queue changed. Review the backup again.')
           save(addedTxsSlice.actions.setAddedTxs(checked))
@@ -103,9 +107,11 @@ export const ImportDialog = ({
 
     dispatch(
       showNotification({
-        variant: 'success',
+        variant: hasIsolated ? 'warning' : 'success',
         groupKey: 'global-import-success',
-        message: 'Successfully imported data',
+        message: hasIsolated
+          ? 'Data imported. Some signatures were kept separately. Review the affected transactions in Queue.'
+          : 'Successfully imported data',
       }),
     )
 

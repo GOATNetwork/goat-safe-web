@@ -77,8 +77,14 @@ export const prepareSignedFile = async (
   scope: SafeScope,
   tx: SafeTransaction,
   original?: Preimage,
+  mode: 'isolate' | 'strict' = 'isolate',
 ) => {
-  const { verified, hash, version, threshold, nonce } = await verifySignatures(provider, scope, tx)
+  const { verified, hash, version, threshold, nonce, quarantined, owners } = await verifySignatures(
+    provider,
+    scope,
+    tx,
+    mode,
+  )
   const d = {
     ...verified.data,
     value: BigNumber.from(verified.data.value).toString(),
@@ -88,7 +94,7 @@ export const prepareSignedFile = async (
   }
   check(scope.chainId === GOAT_MAINNET_CHAIN_ID && ['1.3.0', '1.4.1', '1.5.0'].includes(version))
   check(nonce <= d.nonce, 'Safe nonce already used')
-  check(verified.signatures.size > 0, 'No verified signatures')
+  check(verified.signatures.size > 0, quarantined[0]?.message ?? 'No verified signatures')
   const preimage = original ?? readMessage(scope, hash)
   const calls = reviewCalls(d, scope.chainId, version, preimage)
   const signatures = Array.from(verified.signatures.keys())
@@ -124,7 +130,7 @@ export const prepareSignedFile = async (
   const name = `goat-${scope.chainId}-${scope.safeAddress.slice(0, 8)}-n${d.nonce}-${hash.slice(2, 10)}-${
     signatures.length
   }of${threshold}-${digest}.signed.json`
-  return { text, name, verified, hash, threshold, calls, version, nonce, preimage, scope }
+  return { text, name, verified, hash, threshold, calls, version, nonce, preimage, scope, quarantined, owners }
 }
 
 const signatureId = (sig: SafeSignature) => signatureType(sig) + '-' + utils.keccak256(sig.data)
@@ -148,6 +154,52 @@ export function signatureConflicts(sources: SafeTransaction[], local?: SafeTrans
   }).filter(({ options, keep }) => options.size > 1 || (!!keep && !options.has(keep)))
 }
 
+// Check each incoming file independently, even if a conflicting signature
+// would later be omitted. Only existing local records allow partial recovery.
+export async function reviewSignedGroup(
+  provider: providers.Provider,
+  scope: SafeScope,
+  files: ReturnType<typeof parseSignedFile>[],
+  local?: SafeTransaction,
+  choices?: Record<string, string>,
+) {
+  const valid: typeof files = []
+  const errors = new Map<number, string>()
+  for (const [i, file] of files.entries()) {
+    try {
+      const checked = await verifySignatures(provider, scope, file.tx, 'strict')
+      check(
+        checked.hash.toLowerCase() === file.hash && checked.version === file.version,
+        'Wrong Safe version or transaction hash',
+      )
+      check(checked.nonce <= file.tx.data.nonce, 'Safe nonce already used')
+      valid.push(file)
+    } catch (e) {
+      errors.set(i, (e as Error).message)
+    }
+  }
+  const first = valid[0]
+  const state = first && local ? await verifySignatures(provider, scope, local) : undefined
+  const saved = state && new EternalSafeTransaction(state.verified.data, {}, Date.now())
+  if (state && saved) {
+    check(state.hash.toLowerCase() === first.hash, 'Local queue hash differs')
+    for (const owner of state.storedOwners) saved.addSignature(state.verified.signatures.get(owner)!)
+  }
+  const conflicts = signatureConflicts(
+    valid.map((file) => file.tx),
+    saved,
+  )
+  const unresolved = conflicts.find(({ owner, options, keep }) => !keep && !options.has(choices?.[owner] ?? ''))
+  const preview = first && !unresolved ? await combine(provider, scope, valid, saved, choices) : undefined
+  return {
+    errors,
+    conflicts,
+    unresolved,
+    localOwners: state?.storedOwners ?? [],
+    preview: preview && { ...preview, localIssues: state?.quarantined ?? [] },
+  }
+}
+
 export const mergeSignedFiles = async (
   provider: providers.Provider,
   scope: SafeScope,
@@ -155,7 +207,22 @@ export const mergeSignedFiles = async (
   local?: SafeTransaction,
   choices?: Record<string, string>,
 ) => {
-  const [first, ...others] = texts.map((text) => parseSignedFile(text, scope))
+  const files = texts.map((text) => parseSignedFile(text, scope))
+  const review = await reviewSignedGroup(provider, scope, files, local, choices)
+  if (review.errors.size) throw new Error(Array.from(review.errors.values())[0])
+  if (review.unresolved) throw new Error('Conflicting signatures for ' + review.unresolved.owner)
+  if (!review.preview) throw new Error('Select a signed file')
+  return review.preview
+}
+
+async function combine(
+  provider: providers.Provider,
+  scope: SafeScope,
+  files: ReturnType<typeof parseSignedFile>[],
+  local?: SafeTransaction,
+  choices?: Record<string, string>,
+) {
+  const [first, ...others] = files
   check(!!first, 'Select a signed file')
   const sources = [first, ...others].map((f) => f.tx)
   for (const next of others) {
@@ -173,20 +240,14 @@ export const mergeSignedFiles = async (
     selected.set(owner, choice)
   }
   const merged = new EternalSafeTransaction(first.tx.data, {}, Date.now())
-  if (local) {
-    const state = await verifySignatures(provider, scope, local)
-    check(state.hash.toLowerCase() === first.hash, 'Local queue hash differs')
-    // Retain only the verified entries already present locally. Chain approvals
-    // are re-read by prepareSignedFile after choosing the file contributions.
-    for (const owner of local.signatures.keys()) merged.addSignature(state.verified.signatures.get(owner)!)
-  }
+  local?.signatures.forEach((sig) => merged.addSignature(sig))
   for (const source of sources) {
     for (const [signer, sig] of source.signatures) {
       if (merged.signatures.has(signer)) continue
       if (!selected.has(signer) || selected.get(signer) === signatureId(sig)) merged.addSignature(sig)
     }
   }
-  const result = await prepareSignedFile(provider, scope, merged, first.preimage)
+  const result = await prepareSignedFile(provider, scope, merged, first.preimage, 'strict')
   check(
     result.hash.toLowerCase() === first.hash && result.version === first.version,
     'Wrong Safe version or transaction hash',

@@ -174,11 +174,15 @@ export const importBuilder = (text: string, safe: string) => {
   checkCalls(calls)
   return { calls, checksum, source, different: !!source && address(safe) !== source }
 }
-export function exportBuilder(calls: DraftCall[], safe: string, createdAt = Date.now()) {
+export function exportBuilder(calls: DraftCall[], safe: string, createdAt = Date.now(), preserveMethods = false) {
   checkCalls(calls)
   // Raw call bytes avoid locale/number conversion and ABI assumptions on other clients.
   const transactions = calls.map((c) => {
     const { to, value, data } = call(c)
+    if (preserveMethods && c.methodFragment) {
+      check(encodeMethod(c.methodFragment, c.inputValues) === data, 'Edited ABI does not match the saved bytes')
+      return { to, value, data, contractMethod: c.methodFragment, contractInputsValues: c.inputValues ?? {} }
+    }
     return { to, value, data, contractMethod: null, contractInputsValues: null }
   })
   const meta = {
@@ -191,5 +195,15 @@ export function exportBuilder(calls: DraftCall[], safe: string, createdAt = Date
   const file = { version: '1.0', chainId, createdAt, meta, transactions }
   const result = JSON.stringify({ ...file, meta: { ...meta, checksum: builderChecksum(file) } })
   check(size(result) <= fileLimit, 'File exceeds 1 MiB')
+  // Recovery files must fit the import budgets as well as the file size limit.
+  if (preserveMethods) importBuilder(result, safe)
   return result
+}
+
+export function exportDraftCopy(calls: DraftCall[], safe: string) {
+  try {
+    return { text: exportBuilder(calls, safe, Date.now(), true), rawOnly: false }
+  } catch {
+    return { text: exportBuilder(calls, safe), rawOnly: true }
+  }
 }

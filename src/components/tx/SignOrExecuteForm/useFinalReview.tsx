@@ -1,3 +1,4 @@
+import { SignatureIssues } from '@/components/transactions/SignatureIssues'
 import { useContext, useMemo, useRef, useState, useEffect } from 'react'
 import { Alert, Stack, TextField, Typography, Button, MenuItem } from '@mui/material'
 import type { SafeTransaction } from '@safe-global/safe-core-sdk-types'
@@ -70,8 +71,17 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
         (await sdk.getAddress()).toLowerCase() === safeAddress.toLowerCase(),
       'Safe or transaction changed',
     )
-    const snapshot = JSON.stringify([identity, state.hash, state.nonce, state.threshold, state.owners, state.approved])
-    return { snapshot, calls, hash: state.hash, preimage, identity }
+    const snapshot = JSON.stringify([
+      identity,
+      state.hash,
+      state.nonce,
+      state.threshold,
+      state.owners,
+      state.approved,
+      state.storedOwners,
+      state.quarantined.map(({ owner, reason }) => [owner, reason]),
+    ])
+    return { snapshot, calls, hash: state.hash, preimage, identity, issues: state.quarantined }
   }
   // Bind the result to all reviewed values, including mutable SDK objects.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -138,6 +148,7 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
       ) : current ? (
         <>
           <Typography variant="body2">Safe transaction hash · {current.hash}</Typography>
+          <SignatureIssues issues={current.issues} />
           {current.preimage ? (
             <>
               <Typography sx={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(current.preimage, null, 2)}</Typography>

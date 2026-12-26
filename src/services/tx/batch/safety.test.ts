@@ -103,3 +103,66 @@ it('edits only the requested token, method and index even for identical repeated
     iface.decodeFunctionData('increaseAllowance', updateApprovalTxs(['55', '20', '20'], infos, calls)[0].data)[1],
   ).toEqual(BigNumber.from(55))
 })
+
+it.each(versions)(
+  'matches a replacement via logs on pruned RPC for %s without inferring success from nonce',
+  async (version) => {
+    const record = { ...submission('pruned ' + version), version, nonce: 1 }
+    const replacement = utils.id('replacement ' + version)
+    const log = { ...event(version), transactionHash: replacement }
+    const provider = {
+      getNetwork: async () => ({ chainId: 2345 }),
+      getTransactionReceipt: jest.fn(async (hash: string) =>
+        hash === replacement ? { ...receipt(log), transactionHash: replacement } : null,
+      ),
+      getTransactionCount: jest.fn(async (_: string, tag: string) => {
+        if (tag === 'latest') return 2
+        throw new Error('missing trie node')
+      }),
+      getBlockNumber: async () => 500,
+      getLogs: jest.fn(async () => [log]),
+    }
+    await recoverSubmission(provider as unknown as providers.JsonRpcProvider, record)
+    expect(provider.getLogs).toHaveBeenCalledWith(
+      expect.objectContaining({ address: safeAddress, fromBlock: 1, toBlock: 500 }),
+    )
+    expect(provider.getTransactionCount).toHaveBeenCalledTimes(1)
+    expect(readSubmission('2345', record.txId)).toMatchObject({ status: 'success', replacement })
+  },
+)
+it('pauses on unavailable historical state and ignores unrelated execution events', async () => {
+  const record = { ...submission('pruned unresolved'), nonce: 1 }
+  const provider = {
+    getNetwork: async () => ({ chainId: 2345 }),
+    getTransactionReceipt: jest.fn(async () => null),
+    getTransactionCount: async (_: string, tag: string) => {
+      if (tag === 'latest') return 2
+      throw new Error('missing trie node')
+    },
+    getBlockNumber: async () => 500,
+    getLogs: async () => [{ ...event(version), address: spender, transactionHash: utils.id('unrelated') }],
+  }
+  const rpc = provider as unknown as providers.JsonRpcProvider
+  await recoverSubmission(rpc, record)
+  expect(record.status).toBe('unverified')
+  await recoverSubmission(rpc, record)
+  expect(provider.getTransactionReceipt).toHaveBeenCalledTimes(1)
+})
+it('does not poll a mined but unverified receipt until manual retry', async () => {
+  const record = submission('unverified')
+  const read = jest
+    .fn()
+    .mockResolvedValueOnce(receipt())
+    .mockResolvedValue(receipt(event(version)))
+  const rpc = {
+    getNetwork: async () => ({ chainId: 2345 }),
+    getTransactionReceipt: read,
+  } as unknown as providers.JsonRpcProvider
+  await recoverSubmission(rpc, record)
+  expect(record.status).toBe('unverified')
+  await recoverSubmission(rpc, record)
+  expect(read).toHaveBeenCalledTimes(1)
+  await recoverSubmission(rpc, record, true)
+  expect(readSubmission('2345', record.txId)?.status).toBe('success')
+  expect(read).toHaveBeenCalledTimes(2)
+})

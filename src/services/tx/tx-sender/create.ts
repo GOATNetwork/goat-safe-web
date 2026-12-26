@@ -61,11 +61,4 @@ export const createRejectTx = async (nonce: number): Promise<SafeTransaction> =>
 
 // Use stored bytes and explicit signature types. Gateway display fields can
 // omit dynamic signatures, zero values and details of the original proposal.
-export const createExistingTx = (record: StoredSafeTransaction) =>
-  new EternalSafeTransaction(
-    { ...record.data },
-    record.signatures,
-    record.timestamp,
-    record.contractSignatures,
-    record.signatureTypes,
-  )
+export const createExistingTx = (record: StoredSafeTransaction) => EternalSafeTransaction.fromRecord(record)

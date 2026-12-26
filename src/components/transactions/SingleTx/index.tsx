@@ -91,7 +91,7 @@ const SingleTx = () => {
     if (!encoded || !safeAddress || !provider) return
     const tx = typeof encoded === 'string' && decodeTransactionMagicLink(encoded)
     if (!tx || !(tx.signatures instanceof Map)) throw new Error('Invalid Smart Link')
-    const file = await prepareSignedFile(provider, { safeAddress, chainId: safe.chainId }, tx)
+    const file = await prepareSignedFile(provider, { safeAddress, chainId: safe.chainId }, tx, undefined, 'strict')
     return { file, encoded, safeAddress }
   }, [encoded, safeAddress, safe.chainId, provider])
   if (encoded) {

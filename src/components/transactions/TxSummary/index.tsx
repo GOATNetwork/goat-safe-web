@@ -1,3 +1,5 @@
+import TxShareLink from '../TxShareLink'
+import { useSafeTransactionFromDetails } from '@/hooks/useConvertTx'
 import { type Palette } from '@mui/material'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import type { ReactElement } from 'react'
@@ -46,6 +48,7 @@ type TxSummaryProps = {
 
 const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement => {
   const tx = item.transaction
+  const safeTx = useSafeTransactionFromDetails(txDetails)
   const wallet = useWallet()
   const txStatusLabel = useTransactionStatus(tx)
   const isPending = useIsPending(tx.id)
@@ -96,7 +99,11 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         gridArea="info"
         className={classNames(css.columnWrap, { [css.untrusted]: !isTrusted })}
       >
-        <TxInfo info={tx.txInfo} />
+        {txDetails.batchCalls?.length ? (
+          <Typography>Batch · {txDetails.batchCalls.length} calls</Typography>
+        ) : (
+          <TxInfo info={tx.txInfo} />
+        )}
       </Box>
 
       {displayConfirmations && (
@@ -122,6 +129,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
           gap={1}
           className={classNames({ [css.untrusted]: !isTrusted })}
         >
+          {safeTx && !!submittedConfirmations && <TxShareLink safeTx={safeTx} />}
           {awaitingExecution ? (
             <ExecuteTxButton txSummary={item.transaction} txDetails={txDetails} compact />
           ) : (

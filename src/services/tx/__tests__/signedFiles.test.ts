@@ -1,3 +1,10 @@
+import type { SafeInfo } from '@safe-global/safe-gateway-typescript-sdk'
+import { verifyBackup } from '../backup'
+import { verifySignatures } from '../txExecutionAdapter'
+import { verifiedDetails } from '../verifiedDetails'
+import * as magic from '../txMagicLink'
+import { call, encodeBatch } from '../batch/calls'
+import { getGoatCanonicalDeployments } from '@/services/contracts/deployments'
 import { constants, type providers, utils, Wallet } from 'ethers'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import { generatePreValidatedSignature } from '@safe-global/protocol-kit/dist/src/utils'
@@ -251,4 +258,112 @@ it('deletes only legacy Smart Link entries for the local site', async () => {
   )
   expect(cache.delete).toHaveBeenCalledTimes(1)
   expect(cache.delete).toHaveBeenCalledWith(requests[0], { ignoreVary: true })
+})
+
+describe('independent owner verification', () => {
+  const sign = (wallet: Wallet) => utils.joinSignature(wallet._signingKey().signDigest(hash))
+  const old = new Wallet(utils.id('former owner'))
+  const signatures = { [owners[0]]: sign(wallets[0]), [old.address.toLowerCase()]: sign(old) }
+  const stored = new EternalSafeTransaction(data, signatures, 1)
+  const safe = { chainId, threshold: 2, nonce: 3, owners: owners.map((value) => ({ value })) } as SafeInfo
+  afterEach(() => jest.restoreAllMocks())
+
+  it('keeps a current vote after an owner rotation across queue, export, merge and backup', async () => {
+    const provider = rpc()
+    jest.spyOn(web3, 'getWeb3ReadOnly').mockReturnValue(provider)
+    jest.spyOn(magic, 'transactionKey').mockResolvedValue(hash)
+    const details = await verifiedDetails(safeAddress, stored, safe, hash)
+    expect(details.detailedExecutionInfo.confirmations).toHaveLength(1)
+    expect(details.signatureIssues).toEqual([
+      expect.objectContaining({ reason: 'not_owner', owner: old.address.toLowerCase() }),
+    ])
+    const snapshot = await prepareSignedFile(provider, scope, stored)
+    expect(snapshot.text).not.toContain(old.address.toLowerCase())
+    expect(snapshot.verified.signatures.size).toBe(1)
+    const next = await prepareSignedFile(provider, scope, tx(2))
+    const merged = await mergeSignedFiles(provider, scope, [next.text], stored)
+    expect(merged.verified.signatures.size).toBe(2)
+    const current = await verifyBackup(
+      provider,
+      { [chainId]: { [safeAddress]: { [hash]: { data, signatures, timestamp: 1 } } } },
+      {},
+    )
+    const record = current[chainId][safeAddress][hash]
+    expect(Object.keys(record.signatures)).toEqual([owners[0]])
+    expect(record.isolated?.[0]).toMatchObject({ reason: 'not_owner', data: sign(old) })
+    expect((await prepareExecution(provider, scope, merged.verified, owners[1])).signers).toHaveLength(2)
+    const bad = JSON.parse(next.text)
+    bad.signatures.push({ signer: old.address, signatureType: 'eip712', data: sign(old) })
+    await expect(mergeSignedFiles(provider, scope, [JSON.stringify(bad)], stored)).rejects.toThrow('Unknown')
+    await expect(prepareSignedFile(provider, scope, stored, undefined, 'strict')).rejects.toThrow('Unknown')
+  })
+  it('only verified local signatures have priority over fresh files, including after persistence', async () => {
+    const provider = rpc()
+    const bad = generatePreValidatedSignature(owners[1]).data
+    const previous = new EternalSafeTransaction(data, { [owners[0]]: sign(wallets[0]), [owners[1]]: bad }, 1)
+    const fresh = await prepareSignedFile(provider, scope, tx(1))
+    const preview = await mergeSignedFiles(provider, scope, [fresh.text], previous)
+    expect(preview.verified.signatures.size).toBe(2)
+    const before = addedTxsSlice.reducer(undefined, addOrUpdateTx({ ...scope, txKey: hash, tx: previous }))
+    const after = addedTxsSlice.reducer(
+      before,
+      addOrUpdateTx({ ...scope, txKey: hash, tx: preview.verified, checkedIssues: preview.localIssues }),
+    )
+    const record = after[chainId][safeAddress][hash]
+    expect(record.signatures[owners[1]]).toBe(sign(wallets[1]))
+    expect(record.isolated?.map((i) => i.data)).toContain(bad)
+    const restored = await verifySignatures(provider, scope, EternalSafeTransaction.fromRecord(record))
+    expect(restored.storedOwners).toHaveLength(2)
+    expect(restored.quarantined).toEqual([])
+  })
+  it('does not promote a legacy 65-byte contract signature based on the final byte', async () => {
+    const p = rpc()
+    // The owner contract accepts a 65-byte payload signed by a different account.
+    const legacy = new EternalSafeTransaction(data, { [owners[0]]: sign(wallets[1]) }, 1)
+    const saved = addedTxsSlice.reducer(undefined, addOrUpdateTx({ ...scope, txKey: hash, tx: legacy }))[chainId][
+      safeAddress
+    ][hash]
+    expect(saved.signatureTypes?.[owners[0]]).toBeUndefined()
+    jest.spyOn(p, 'getCode').mockResolvedValue('0x6060')
+    const restored = await verifySignatures(p, scope, EternalSafeTransaction.fromRecord(saved))
+    expect(restored.verified.declaredTypes[owners[0]]).toBe('eip1271')
+  })
+  it('isolates a failed approval lookup and counts a later confirmed approval in the exported snapshot', async () => {
+    const p = rpc()
+    const original = p.call
+    let available = false
+    p.call = jest.fn(async (request) => {
+      const q = (await request.data) as string
+      if (
+        iface.getFunction(q.slice(0, 10)).name === 'approvedHashes' &&
+        iface.decodeFunctionData('approvedHashes', q)[0].toLowerCase() === owners[2]
+      ) {
+        if (!available) throw new Error('RPC unavailable')
+        return iface.encodeFunctionResult('approvedHashes', [1])
+      }
+      return original(request)
+    })
+    const before = await prepareSignedFile(p, scope, tx(0))
+    expect(before.verified.signatures.size).toBe(1)
+    expect(before.quarantined[0]).toMatchObject({ owner: owners[2], reason: 'pending_rpc' })
+    available = true
+    const after = await prepareSignedFile(p, scope, tx(0))
+    expect(after.verified.signatures.size).toBe(2)
+    expect(after.name).toContain('2of2')
+  })
+  it('retains validated child calls in the queue and single transaction view', async () => {
+    jest.spyOn(web3, 'getWeb3ReadOnly').mockReturnValue(rpc())
+    jest.spyOn(magic, 'transactionKey').mockResolvedValue(hash)
+    const calls = ['1', '2'].map((value) => call({ to: owners[1], value, data: '0x' }))
+    const to = getGoatCanonicalDeployments('1.5.0').multiSendCallOnly!.networkAddresses[chainId]
+    const outer = { ...data, to, operation: 1, data: encodeBatch(calls) }
+    const batch = new EternalSafeTransaction(outer, { [owners[0]]: sign(wallets[0]) }, 1)
+    const details = await verifiedDetails(safeAddress, batch, safe, hash)
+    expect(details.batchCalls).toEqual(calls)
+    expect(details.txData?.trustedDelegateCallTarget).toBe(true)
+    const wrong = new EternalSafeTransaction({ ...outer, to: owners[1] }, {}, 1)
+    const blocked = await verifiedDetails(safeAddress, wrong, safe, hash)
+    expect(blocked.verificationError).toBeDefined()
+    expect(blocked.batchCalls).toBeUndefined()
+  })
 })

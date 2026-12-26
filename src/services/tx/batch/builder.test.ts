@@ -4,6 +4,7 @@ import {
   encodeMethod,
   importBuilder,
   exportBuilder,
+  exportDraftCopy,
   fromBuilderRow,
   readJSON,
   type Method,
@@ -273,4 +274,25 @@ it('retains the ABI dictionary, order and edits through compact draft writes and
   const updated = await store.write(reordered.saved, [row(), ...reordered.saved!.calls.slice(1)])
   expect(new BatchDraftStorage(to).read()!.calls[0].data).toBe('0x')
   await store.write(updated.saved, [])
+})
+
+it('preserves verified ABI fields in conflict copies and only exports the raw bytes on mismatch', () => {
+  const encoded = fromBuilderRow({
+    ...base,
+    data: null,
+    contractMethod: method('setFlag', 'bool', 'flag'),
+    contractInputsValues: { flag: 'false' },
+  })
+  const copy = exportDraftCopy([encoded], to)
+  expect(copy.rawOnly).toBe(false)
+  const restored = importBuilder(copy.text, to).calls[0]
+  expect(restored).toMatchObject({
+    data: encoded.data,
+    methodFragment: encoded.methodFragment,
+    inputValues: { flag: 'false' },
+  })
+  const wrong = exportDraftCopy([{ ...encoded, inputValues: { flag: 'true' } }], to)
+  expect(wrong.rawOnly).toBe(true)
+  expect(importBuilder(wrong.text, to).calls[0]).toMatchObject({ data: encoded.data })
+  expect(importBuilder(wrong.text, to).calls[0].methodFragment).toBeUndefined()
 })

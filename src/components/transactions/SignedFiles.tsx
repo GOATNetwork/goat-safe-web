@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { FileHandoff, type Attachment } from './FileHandoff'
+import { SignatureIssues } from './SignatureIssues'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import { utils } from 'ethers'
 import { readJSON } from '@/services/tx/batch/builder'
@@ -31,8 +33,7 @@ import {
   canShareFile,
   prepareSignedFile,
   parseSignedFile,
-  mergeSignedFiles,
-  signatureConflicts,
+  reviewSignedGroup,
 } from '@/services/tx/signedFiles'
 import { asError } from '@/services/exceptions/utils'
 
@@ -169,7 +170,32 @@ export const SignedFileActions = ({ tx, hash }: { tx: SafeTransaction; hash: str
         {problem?.message || 'Check signatures before sharing.'}
       </Alert>
     )
-  return <ExportActions preview={result.preview} />
+  const { verified, threshold, owners, quarantined } = result.preview
+  const missing = Math.max(0, threshold - verified.signatures.size)
+  return (
+    <>
+      <Typography>
+        {verified.signatures.size} of {threshold} verified signatures · {missing} still needed
+      </Typography>
+      <SignatureIssues issues={quarantined} />
+      <Typography>
+        {missing
+          ? 'Send the updated file to the other owners and ask them to return their signed copies.'
+          : 'Review and execute from the queue or send this file to the executor.'}{' '}
+        This queue does not sync automatically.
+      </Typography>
+      {missing > 0 && (
+        <Typography variant="body2">
+          Owners without a verified signature:{' '}
+          {owners
+            .filter((owner) => !verified.signatures.has(owner))
+            .map((owner) => utils.getAddress(owner))
+            .join(', ')}
+        </Typography>
+      )}
+      <ExportActions preview={result.preview} />
+    </>
+  )
 }
 
 const PreviewDetails = ({ preview }: { preview: Preview }) => {
@@ -204,9 +230,7 @@ const PreviewDetails = ({ preview }: { preview: Preview }) => {
   )
 }
 
-type Attachment = { name: string; text: string; problem?: string }
 type Parsed = ReturnType<typeof parseSignedFile>
-let welcomeFiles: Attachment[] | undefined
 const readFiles = async (files: File[]) => {
   const result: Attachment[] = []
   for (const file of files) {
@@ -224,22 +248,61 @@ export function WelcomeSignedFiles() {
   const [files, setFiles] = useState<Attachment[]>([])
   const [address, setAddress] = useState('')
   const [error, setError] = useState('')
-  const load = async (input: File[]) => {
+  const handoff = useContext(FileHandoff)
+  const [paste, setPaste] = useState('')
+  const [pasting, setPasting] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const load = async (input: File[] | string) => {
+    if (loading) return
+    setLoading(true)
     setError('')
     try {
-      if (!input.length) return
-      const attachments = await readFiles(input)
-      const { safeAddress, chainId } = readJSON(attachments[0].text) as Preview['scope']
-      parseSignedFile(attachments[0].text, { chainId, safeAddress })
+      const attachments = typeof input === 'string' ? [{ name: 'Pasted JSON', text: input }] : await readFiles(input)
+      if (!attachments.length) return
+      let address = ''
+      for (const file of attachments) {
+        try {
+          if (file.problem) throw new Error(file.problem)
+          const info = readJSON(file.text) as Preview['scope']
+          if (!info?.safeAddress) throw new Error('Choose a GOAT Safe signed transaction file.')
+          const target = utils.getAddress(info.safeAddress)
+          parseSignedFile(file.text, { chainId: GOAT_MAINNET_CHAIN_ID, safeAddress: target })
+          if (address && target !== address) throw new Error('Choose files for one Safe at a time.')
+          address = target
+        } catch (e) {
+          throw new Error(file.name + ' · ' + asError(e).message)
+        }
+      }
       setFiles(attachments)
-      setAddress(utils.getAddress(safeAddress))
+      setAddress(address)
     } catch (e) {
       setError(asError(e).message)
+    } finally {
+      setLoading(false)
+    }
+  }
+  const openQueue = async () => {
+    if (!handoff || loading) return
+    setLoading(true)
+    const transfer = { files, address, expires: Date.now() + 60000 }
+    handoff.current = transfer
+    window.setTimeout(() => {
+      if (handoff.current === transfer) handoff.current = undefined
+    }, 60000)
+    try {
+      const opened = await router.push({ pathname: AppRoutes.transactions.queue, query: { safe: 'goat:' + address } })
+      if (!opened) throw new Error('Could not open the queue. Please try again.')
+    } catch (e) {
+      if (handoff.current === transfer) handoff.current = undefined
+      setAddress('')
+      setError(asError(e).message)
+    } finally {
+      setLoading(false)
     }
   }
   return (
     <Box my={2}>
-      <Button component="label" variant="outlined">
+      <Button component="label" variant="outlined" disabled={loading}>
         Import signed files
         <input
           hidden
@@ -251,6 +314,17 @@ export function WelcomeSignedFiles() {
           }}
         />
       </Button>
+      <Button disabled={loading} onClick={() => setPasting((v) => !v)}>
+        Paste signed JSON
+      </Button>
+      {pasting && (
+        <Stack spacing={1} my={1}>
+          <TextField multiline rows={4} label="Signed JSON" value={paste} onChange={(e) => setPaste(e.target.value)} />
+          <Button disabled={loading || !paste.trim()} onClick={() => load(paste)}>
+            Review pasted JSON
+          </Button>
+        </Stack>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
       <Dialog open={!!address} onClose={() => setAddress('')}>
         <DialogTitle>Open Safe on GOAT 2345?</DialogTitle>
@@ -262,13 +336,7 @@ export function WelcomeSignedFiles() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setAddress('')}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              welcomeFiles = files
-              void router.push({ pathname: AppRoutes.transactions.queue, query: { safe: 'goat:' + address } })
-            }}
-          >
+          <Button variant="contained" disabled={loading} onClick={openQueue}>
             Open and review
           </Button>
         </DialogActions>
@@ -310,41 +378,18 @@ function ImportGroup({
   }, [items])
   const prepare = async () => {
     if (!provider) throw new Error('Waiting for GOAT RPC. Signatures have not been verified.')
-    const local =
-      record &&
-      new EternalSafeTransaction(
-        record.data,
-        record.signatures,
-        record.timestamp,
-        record.contractSignatures,
-        record.signatureTypes,
-      )
-    const valid: typeof items = []
-    const errors = new Map<Attachment, string>()
-    for (const { file, parsed } of items) {
-      try {
-        await mergeSignedFiles(provider, scope, [file.text])
-        valid.push({ file, parsed })
-      } catch (e) {
-        errors.set(file, asError(e).message)
-      }
-    }
-    const conflicts = signatureConflicts(
-      valid.map((f) => f.parsed.tx),
+    const local = record && EternalSafeTransaction.fromRecord(record)
+    const group = await reviewSignedGroup(
+      provider,
+      scope,
+      items.map((i) => i.parsed),
       local,
+      choices,
     )
-    const unresolved = conflicts.some(({ owner, options, keep }) => !keep && !options.has(choices[owner]))
-    const preview =
-      valid.length && !unresolved
-        ? await mergeSignedFiles(
-            provider,
-            scope,
-            valid.map((f) => f.file.text),
-            local,
-            choices,
-          )
-        : undefined
-    return { preview, errors, items, record, valid, conflicts, choices }
+    const errors = new Map<Attachment, string>()
+    for (const [index, message] of group.errors) errors.set(items[index].file, message)
+    const valid = items.filter(({ file }) => !errors.has(file))
+    return { ...group, errors, items, record, valid, choices }
   }
   // An explicit retry also re-reads the chain state.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -363,6 +408,7 @@ function ImportGroup({
         fresh.text !== preview.text ||
         fresh.nonce !== preview.nonce ||
         fresh.threshold !== preview.threshold ||
+        JSON.stringify(fresh.localIssues) !== JSON.stringify(preview.localIssues) ||
         errors.size !== result?.errors.size
       )
         throw new Error('State changed. Verify again before merging.')
@@ -371,7 +417,7 @@ function ImportGroup({
           throw new Error('Queue changed. Refresh the preview.')
         if (fresh.preimage && !saveMessage(scope, hash, fresh.preimage))
           throw new Error('Unable to save the original message.')
-        save(addOrUpdateTx({ chainId, safeAddress, txKey: hash, tx: fresh.verified }))
+        save(addOrUpdateTx({ chainId, safeAddress, txKey: hash, tx: fresh.verified, checkedIssues: fresh.localIssues }))
       })
       const saved = localStorageService.getItem<AddedTxsState>('addedTxs')?.[chainId]?.[safeAddress]?.[hash]
       if (!saved || Array.from(fresh.verified.signatures).some(([owner, sig]) => saved.signatures[owner] !== sig.data))
@@ -384,7 +430,7 @@ function ImportGroup({
       setBusy(false)
     }
   }
-  const included = new Set(Object.keys(record?.signatures ?? {}).map((k) => k.toLowerCase()))
+  const included = new Set(result?.localOwners ?? [])
   return (
     <Stack spacing={1.5} sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
       {nonceConflict && (
@@ -445,9 +491,10 @@ function ImportGroup({
         <Typography role="status">Checking transaction and signatures…</Typography>
       ) : preview ? (
         <>
+          <SignatureIssues issues={preview.localIssues} />
           <PreviewDetails preview={preview} />
           <Typography>
-            Previously saved · {Object.keys(record?.signatures ?? {}).length} · Still needed ·{' '}
+            Previously verified · {result?.localOwners.length} · Still needed ·{' '}
             {Math.max(0, preview.threshold - preview.verified.signatures.size)}
           </Typography>
         </>
@@ -554,6 +601,7 @@ export function SignedFileDialog({
               ) : (
                 preview && (
                   <>
+                    <SignatureIssues issues={preview.quarantined} />
                     <ExportActions preview={preview} />
                     <PreviewDetails preview={preview} />
                   </>
@@ -655,13 +703,20 @@ export const SignedFiles = ({
   const [open, setOpen] = useState(false)
   const [initial, setInitial] = useState<Attachment[]>()
   const { safe, safeAddress } = useSafeInfo()
+  const handoff = useContext(FileHandoff)
   useEffect(() => {
-    if (receive && welcomeFiles && safeAddress) {
-      setInitial(welcomeFiles)
-      welcomeFiles = undefined
-      setOpen(true)
-    }
-  }, [receive, safeAddress])
+    if (!receive || !handoff?.current || !safeAddress || !safe.chainId) return
+    const pending = handoff.current
+    handoff.current = undefined
+    if (
+      pending.expires <= Date.now() ||
+      safe.chainId !== GOAT_MAINNET_CHAIN_ID ||
+      pending.address.toLowerCase() !== safeAddress.toLowerCase()
+    )
+      return
+    setInitial(pending.files)
+    setOpen(true)
+  }, [handoff, receive, safeAddress, safe.chainId])
   if (!safeAddress || safe.chainId !== GOAT_MAINNET_CHAIN_ID) return null
   return (
     <>

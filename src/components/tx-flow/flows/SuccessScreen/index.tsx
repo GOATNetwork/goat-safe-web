@@ -1,3 +1,4 @@
+import { ExecutionRetry } from '@/components/transactions/ExecutionRetry'
 import { Alert, Typography } from '@mui/material'
 import { readSubmission, unsavedSubmission, submissionEvent } from '@/services/tx/receipts'
 import StatusMessage from './StatusMessage'
@@ -73,7 +74,7 @@ const SuccessScreen = ({ txId }: { txId: string }) => {
               {
                 {
                   pending: 'Broadcast. Waiting for on-chain confirmation',
-                  unverified: 'Mined. Safe execution still unverified',
+                  unverified: 'Safe execution unverified',
                   success: 'Safe execution succeeded',
                   reverted: 'Transaction reverted',
                   cancelled: 'Transaction cancelled',
@@ -82,6 +83,7 @@ const SuccessScreen = ({ txId }: { txId: string }) => {
               }
             </Typography>
             <Typography>Transaction hash · {journal.hash}</Typography>
+            {journal.status === 'unverified' && <ExecutionRetry chainId={safe.chainId} txId={txId} />}
             {journal.replacement && <Typography>Replacement · {journal.replacement}</Typography>}
             {unsavedSubmission(safe.chainId, txId) && (
               <Alert severity="warning">

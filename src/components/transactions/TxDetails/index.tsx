@@ -1,3 +1,6 @@
+import { ExecutionRetry } from '../ExecutionRetry'
+import { ReviewedCalls } from './ReviewedCalls'
+import { SignatureIssues } from '../SignatureIssues'
 import { SignedFiles } from '@/components/transactions/SignedFiles'
 import { useAppSelector } from '@/store'
 import useSafeInfo from '@/hooks/useSafeInfo'
@@ -41,9 +44,11 @@ type TxDetailsProps = {
 const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement => {
   const isPending = useIsPending(txSummary.id)
   const { safe, safeAddress } = useSafeInfo()
-  const approvals = useAppSelector(
-    (state) => state.addedTxs[safe.chainId]?.[safeAddress]?.[txDetails.detailedExecutionInfo?.safeTxHash]?.approvals,
+  const record = useAppSelector(
+    (state) => state.addedTxs[safe.chainId]?.[safeAddress]?.[txDetails.detailedExecutionInfo?.safeTxHash],
   )
+  const approvals = record?.approvals
+  const conflicts = record?.isolated?.filter((i) => i.reason === 'conflict') ?? []
   const isQueue = isTxQueued(txSummary.txStatus)
   const awaitingExecution = isAwaitingExecution(txSummary.txStatus)
   const isUnsigned =
@@ -67,7 +72,10 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
               Signatures not counted. {txDetails.verificationError}. Refresh to verify again.
             </Box>
           )}
-          {isQueue && safeTx && txDetails.txData && !isUnsigned && (
+          <ExecutionRetry chainId={safe.chainId} txId={txDetails.txId} />
+          <SignatureIssues issues={[...(txDetails.signatureIssues ?? []), ...conflicts]} />
+          <ReviewedCalls details={txDetails} chainId={safe.chainId} />
+          {isQueue && safeTx && txDetails.txData && !isUnsigned && !txDetails.verificationError && (
             <Box p={2}>
               <SignedFiles tx={safeTx} />
             </Box>

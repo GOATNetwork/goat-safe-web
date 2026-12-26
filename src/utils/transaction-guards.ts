@@ -1,3 +1,5 @@
+import type { Call } from '@/services/tx/batch/calls'
+import type { SignatureIssue } from '@/services/tx/txExecutionAdapter'
 import type {
   AddressEx,
   Cancellation,
@@ -122,6 +124,9 @@ export type TransactionDetails = Omit<OldTransactionDetails, 'detailedExecutionI
   detailedExecutionInfo: MultisigExecutionDetails
   contractSignatures?: Record<string, boolean>
   verificationError?: string
+  batchCalls?: Call[]
+  isMessageTx?: boolean
+  signatureIssues?: SignatureIssue[]
 }
 
 export type DetailedTransaction = Transaction & {
