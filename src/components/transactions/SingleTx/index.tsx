@@ -1,4 +1,4 @@
-import { SignedFiles } from '@/components/transactions/SignedFiles'
+import { SignedFileDialog, SignedFiles } from '@/components/transactions/SignedFiles'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useRouter } from 'next/router'
 import useSafeInfo from '@/hooks/useSafeInfo'
@@ -17,7 +17,6 @@ import { resolveTransaction } from '@/services/tx/resolveTransaction'
 import { decodeTransactionMagicLink } from '@/services/tx/txMagicLink'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { prepareSignedFile } from '@/services/tx/signedFiles'
-import { SignedFileDialog } from '@/components/transactions/SignedFiles'
 import useAsync from '@/hooks/useAsync'
 import { selectTxFromHistory, selectTxHistory } from '@/store/txHistorySlice'
 import { buildMultisigTxId, normalizeTxId } from '@/utils/tx-id'
@@ -41,6 +40,29 @@ const SingleTxGrid = ({ tx }: { tx: DetailedTransaction }): ReactElement => {
   )
 }
 
+const TransactionLookup = ({ transactionKey }: { transactionKey?: string }) => {
+  const { data, error } = useAppSelector(selectTxHistory)
+  const settled = data !== undefined || error !== undefined
+  const [canImport, setCanImport] = useState(settled)
+
+  // A retry clears the last error. Keep the dialog and its unsaved files mounted for this proposal.
+  useEffect(() => {
+    if (settled) setCanImport(true)
+  }, [settled])
+
+  if (!canImport) return <TransactionSkeleton />
+
+  return (
+    <div>
+      {data === undefined && (
+        <ErrorMessage>Unable to check the transaction history. We’ll retry automatically.</ErrorMessage>
+      )}
+      <p>This transaction is not saved on this device. Ask a signer for a signed file or Smart Link.</p>
+      <SignedFiles expectedHash={transactionKey} />
+    </div>
+  )
+}
+
 const SingleTx = () => {
   const router = useRouter()
   const { id } = router.query
@@ -53,7 +75,6 @@ const SingleTx = () => {
   const { safe, safeAddress, safeLoaded } = useSafeInfo()
   const transaction = useAppSelector((state) => selectAddedTx(state, safe.chainId, safeAddress, transactionKey ?? ''))
   const executedTx = useAppSelector((state) => selectTxFromHistory(state, transactionId))
-  const { loading: historyLoading, error: historyError } = useAppSelector(selectTxHistory)
   const validId = !!transactionKey && transactionId === buildMultisigTxId(safeAddress, transactionKey)
 
   const [entry, setEntry] = useState<DetailedTransaction>()
@@ -129,16 +150,8 @@ const SingleTx = () => {
     return <SingleTxGrid tx={entry} />
   }
 
-  if (router.isReady && safeLoaded && !transaction && !executedTx && !historyLoading) {
-    return (
-      <div>
-        {historyError && (
-          <ErrorMessage>Unable to check the transaction history. We’ll retry automatically.</ErrorMessage>
-        )}
-        <p>This transaction is not saved on this device. Ask a signer for a signed file or Smart Link.</p>
-        <SignedFiles expectedHash={transactionKey} />
-      </div>
-    )
+  if (router.isReady && safeLoaded && !transaction && !executedTx) {
+    return <TransactionLookup key={`${safe.chainId}:${safeAddress}:${transactionId}`} transactionKey={transactionKey} />
   }
 
   // Loading skeleton
