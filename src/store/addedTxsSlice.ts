@@ -244,6 +244,17 @@ export const selectTotalAddedTxs = (state: RootState): number => {
     .flat().length
 }
 
+// Ignore an unreadable cache entry without mutating it or losing the other
+// proposals. External imports still go through strict validation.
+function readCachedTx(record: StoredSafeTransaction | undefined) {
+  if (!record?.data) return
+  try {
+    return EternalSafeTransaction.fromRecord(record)
+  } catch {
+    return undefined
+  }
+}
+
 export const selectAddedTxs = createSelector(
   [selectAllAddedTxs, (_: RootState, chainId: string, safeAddress: string) => [chainId, safeAddress]],
   (
@@ -262,7 +273,8 @@ export const selectAddedTxs = createSelector(
       [txKey: string]: EternalSafeTransaction
     } = {}
     Object.keys(loaded).forEach((key) => {
-      result[key] = EternalSafeTransaction.fromRecord(loaded[key])
+      const tx = readCachedTx(loaded[key])
+      if (tx) result[key] = tx
     })
     return result
   },
@@ -274,10 +286,6 @@ export const selectAddedTx = createSelector(
     (_: RootState, chainId: string, safeAddress: string, txKey: string) => [chainId, safeAddress, txKey],
   ],
   (allAddedTxs, [chainId, safeAddress, txKey]): EternalSafeTransaction | undefined => {
-    const loaded = allAddedTxs?.[chainId]?.[safeAddress]?.[txKey]
-    if (!loaded) {
-      return
-    }
-    return EternalSafeTransaction.fromRecord(loaded)
+    return readCachedTx(allAddedTxs?.[chainId]?.[safeAddress]?.[txKey])
   },
 )

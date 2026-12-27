@@ -17,14 +17,11 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
   const provider = useWeb3ReadOnly()
 
   const transactions = useAppSelector((state) => selectAddedTxs(state, chainId, safeAddress), isEqual)
-  const { data: executedTransactions, loading: executedTransactionsLoading } = useAppSelector(
-    (state) => selectTxHistory(state),
-    isEqual,
-  )
+  const executedTransactions = useAppSelector((state) => selectTxHistory(state).data, isEqual)
 
   const [data, error, loading] = useAsync<Array<DetailedTransaction> | undefined>(
     async () => {
-      if (!transactions || !executedTransactions || !safeAddress || !safe || (chainId === '2345' && !provider)) {
+      if (!transactions || !safeAddress || !safe || (chainId === '2345' && !provider)) {
         return
       }
 
@@ -34,8 +31,7 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
           .map(async ([key, tx]) => {
             const details = await verifiedDetails(safeAddress, tx, safe, key)
 
-            const executedTransaction = executedTransactions[details.txId]
-            if (executedTransaction) return
+            if (executedTransactions?.[details.txId]) return
 
             const transaction = makeTxFromDetails(details)
 
@@ -60,7 +56,7 @@ export const useLoadTxQueue = (): AsyncResult<Array<DetailedTransaction>> => {
     }
   }, [error])
 
-  return [data, error, loading || executedTransactionsLoading]
+  return [data, error, loading]
 }
 
 export default useLoadTxQueue

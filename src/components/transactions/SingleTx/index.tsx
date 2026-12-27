@@ -2,29 +2,28 @@ import { SignedFiles } from '@/components/transactions/SignedFiles'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useRouter } from 'next/router'
 import useSafeInfo from '@/hooks/useSafeInfo'
-import type { Label, Transaction } from '@safe-global/safe-gateway-typescript-sdk'
+import type { Label } from '@safe-global/safe-gateway-typescript-sdk'
 import { LabelValue } from '@safe-global/safe-gateway-typescript-sdk'
 import { type ReactElement, useEffect, useState } from 'react'
-import { enrichTransactionDetailsFromHistory, makeTxFromDetails } from '@/utils/transactions'
 import { TxListGrid } from '@/components/transactions/TxList'
 import ExpandableTransactionItem, {
   TransactionSkeleton,
 } from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import GroupLabel from '../GroupLabel'
-import { isMultisigDetailedExecutionInfo, type TransactionDetails } from '@/utils/transaction-guards'
+import { isMultisigDetailedExecutionInfo, isTxQueued, type DetailedTransaction } from '@/utils/transaction-guards'
 import { useAppSelector } from '@/store'
 import { selectAddedTx } from '@/store/addedTxsSlice'
-import { verifiedDetails } from '@/services/tx/verifiedDetails'
+import { resolveTransaction } from '@/services/tx/resolveTransaction'
 import { decodeTransactionMagicLink } from '@/services/tx/txMagicLink'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { prepareSignedFile } from '@/services/tx/signedFiles'
 import { SignedFileDialog } from '@/components/transactions/SignedFiles'
 import useAsync from '@/hooks/useAsync'
-import { selectTxFromHistory } from '@/store/txHistorySlice'
-import { normalizeTxId } from '@/utils/tx-id'
+import { selectTxFromHistory, selectTxHistory } from '@/store/txHistorySlice'
+import { buildMultisigTxId, normalizeTxId } from '@/utils/tx-id'
 
-const SingleTxGrid = ({ txDetails }: { txDetails: TransactionDetails }): ReactElement => {
-  const tx: Transaction = makeTxFromDetails(txDetails)
+const SingleTxGrid = ({ tx }: { tx: DetailedTransaction }): ReactElement => {
+  const txDetails = tx.details
 
   // Show a label for the transaction if it's a queued transaction
   const { safe } = useSafeInfo()
@@ -35,7 +34,7 @@ const SingleTxGrid = ({ txDetails }: { txDetails: TransactionDetails }): ReactEl
 
   return (
     <TxListGrid>
-      {label ? <GroupLabel item={{ label } as Label} /> : null}
+      {label && isTxQueued(txDetails.txStatus) ? <GroupLabel item={{ label } as Label} /> : null}
 
       <ExpandableTransactionItem item={tx} txDetails={txDetails} />
     </TxListGrid>
@@ -45,38 +44,36 @@ const SingleTxGrid = ({ txDetails }: { txDetails: TransactionDetails }): ReactEl
 const SingleTx = () => {
   const router = useRouter()
   const { id } = router.query
-  const transactionId = Array.isArray(id) ? id[0] : id
-  const transactionKey = transactionId ? normalizeTxId(transactionId).split('_')[2] : undefined
+  const rawId = Array.isArray(id) ? id[0] : id
+  const transactionId = rawId && normalizeTxId(rawId)
+  const transactionKey = transactionId?.split('_')[2]
   const encoded = router.query.tx
   const provider = useWeb3ReadOnly()
 
   const { safe, safeAddress, safeLoaded } = useSafeInfo()
   const transaction = useAppSelector((state) => selectAddedTx(state, safe.chainId, safeAddress, transactionKey ?? ''))
   const executedTx = useAppSelector((state) => selectTxFromHistory(state, transactionId))
+  const { loading: historyLoading, error: historyError } = useAppSelector(selectTxHistory)
+  const validId = !!transactionKey && transactionId === buildMultisigTxId(safeAddress, transactionKey)
 
-  const [txDetails, setTxDetails] = useState<TransactionDetails | undefined>(undefined)
+  const [entry, setEntry] = useState<DetailedTransaction>()
   const [txDetailsError, setTxDetailsError] = useState<Error | undefined>(undefined)
 
   useEffect(() => {
-    setTxDetails(undefined)
+    setEntry(undefined)
     setTxDetailsError(undefined)
   }, [safeAddress, transactionId, safe.chainId])
 
   useEffect(() => {
     let stale = false
-    if (!safeAddress || !transaction || !transactionId) return
+    if (encoded || !safeAddress || !validId || (!transaction && !executedTx)) return
 
-    verifiedDetails(safeAddress, transaction, safe, transactionKey ?? '', transactionId)
-      .then((details) => {
-        if (executedTx) {
-          enrichTransactionDetailsFromHistory(details, executedTx)
-        }
-        return details
-      })
-      .then((details) => {
+    resolveTransaction(safeAddress, safe, transactionKey, transaction, executedTx)
+      .then((result) => {
         if (!stale) {
+          if (!result) throw new Error('The transaction does not match this Safe or transaction ID.')
           setTxDetailsError(undefined)
-          setTxDetails(details)
+          setEntry((previous) => (previous?.details === result.details ? previous : result))
         }
       })
       .catch((error) => {
@@ -85,7 +82,7 @@ const SingleTx = () => {
     return () => {
       stale = true
     }
-  }, [safeAddress, transaction, safe, transactionId, executedTx, transactionKey, provider])
+  }, [safeAddress, transaction, safe, validId, executedTx, transactionKey, provider, encoded])
 
   const [link, linkError] = useAsync(async () => {
     if (!encoded || !safeAddress || !provider) return
@@ -120,17 +117,24 @@ const SingleTx = () => {
     return <TransactionSkeleton />
   }
 
-  if (transaction && txDetailsError) {
+  if (safeLoaded && transactionId && !validId) {
+    return <ErrorMessage>This transaction ID does not match the selected Safe.</ErrorMessage>
+  }
+
+  if ((transaction || executedTx) && txDetailsError) {
     return <ErrorMessage error={txDetailsError}>Failed to load transaction</ErrorMessage>
   }
 
-  if (transaction && txDetails && transactionId && normalizeTxId(txDetails.txId) === normalizeTxId(transactionId)) {
-    return <SingleTxGrid txDetails={txDetails} />
+  if ((transaction || executedTx) && entry && normalizeTxId(entry.details.txId) === transactionId) {
+    return <SingleTxGrid tx={entry} />
   }
 
-  if (router.isReady && safeLoaded && !transaction) {
+  if (router.isReady && safeLoaded && !transaction && !executedTx && !historyLoading) {
     return (
       <div>
+        {historyError && (
+          <ErrorMessage>Unable to check the transaction history. We’ll retry automatically.</ErrorMessage>
+        )}
         <p>This transaction is not saved on this device. Ask a signer for a signed file or Smart Link.</p>
         <SignedFiles expectedHash={transactionKey} />
       </div>

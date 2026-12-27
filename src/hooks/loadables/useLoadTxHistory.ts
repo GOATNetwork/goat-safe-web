@@ -17,8 +17,9 @@ export type TxHistoryItem = {
   txId: string
   txHash: string
   safeTxHash: string
-  timestamp: number
-  executor: string
+  timestamp?: number
+  executor?: string
+  nonce?: number
   decodedTxData?: SafeTransactionData
 }
 
@@ -89,13 +90,16 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
         executions
           .filter(({ log }) => log.topics[0] === success)
           .map(async ({ log, safeTxHash, nonce }) => {
-            const [block, tx] = await Promise.all([
+            // The event proves execution even if a pruned node can't serve its metadata.
+            const [blockResult, txResult] = await Promise.allSettled([
               provider.getBlock(log.blockNumber),
               provider.getTransaction(log.transactionHash),
             ])
+            const block = blockResult.status === 'fulfilled' ? blockResult.value : undefined
+            const tx = txResult.status === 'fulfilled' ? txResult.value : undefined
             let decodedTxData: SafeTransactionData | undefined
             // A relayer or a nested execution may have unrelated outer calldata.
-            if (tx.to?.toLowerCase() === safeAddress.toLowerCase() && executionCounts.get(log.transactionHash) === 1) {
+            if (tx?.to?.toLowerCase() === safeAddress.toLowerCase() && executionCounts.get(log.transactionHash) === 1) {
               try {
                 decodedTxData = parseDecodedTxData(
                   safeContract.interface.decodeFunctionData('execTransaction', tx.data),
@@ -109,8 +113,9 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
               txId: buildMultisigTxId(safeAddress, safeTxHash),
               txHash: log.transactionHash,
               safeTxHash,
-              timestamp: block.timestamp * 1000,
-              executor: tx.from,
+              nonce,
+              timestamp: block && Number.isFinite(block.timestamp) ? block.timestamp * 1000 : undefined,
+              executor: tx?.from,
               decodedTxData,
             }
           }),

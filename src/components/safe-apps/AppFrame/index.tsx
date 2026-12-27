@@ -47,9 +47,9 @@ import { TxModalContext } from '@/components/tx-flow'
 import { SafeAppsTxFlow, SignMessageFlow, SignMessageOnChainFlow } from '@/components/tx-flow/flows'
 import useBalances from '@/hooks/useBalances'
 import { selectAddedTxs } from '@/store/addedTxsSlice'
-import { selectTxHistory } from '@/store/txHistorySlice'
-import { verifiedDetails } from '@/services/tx/verifiedDetails'
-import { enrichTransactionDetailsFromHistory, partiallyDecodedTransaction } from '@/utils/transactions'
+import { findHistoryItem, selectTxHistory } from '@/store/txHistorySlice'
+import { resolveTransaction } from '@/services/tx/resolveTransaction'
+import { buildMultisigTxId } from '@/utils/tx-id'
 
 type AppFrameProps = {
   appUrl: string
@@ -95,22 +95,10 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
         throw new Error('Safe is not loaded yet')
       }
 
-      const localTx = addedTxs?.[safeTxHash]
-      const executedTx = Object.values(txHistory || {}).find((tx) => tx.safeTxHash === safeTxHash)
-
-      if (localTx) {
-        const details = await verifiedDetails(safeAddress, localTx, safe, safeTxHash)
-
-        if (executedTx) {
-          enrichTransactionDetailsFromHistory(details, executedTx)
-        }
-
-        return details
-      }
-
-      if (executedTx) {
-        return partiallyDecodedTransaction(executedTx, safeAddress).details
-      }
+      const key = safeTxHash.toLowerCase()
+      const executedTx = findHistoryItem(txHistory, buildMultisigTxId(safeAddress, key))
+      const entry = await resolveTransaction(safeAddress, safe, key, addedTxs?.[key], executedTx)
+      if (entry) return entry.details
 
       throw new Error('Transaction not found locally')
     },

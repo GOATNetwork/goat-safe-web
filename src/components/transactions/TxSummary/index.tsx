@@ -49,12 +49,12 @@ type TxSummaryProps = {
 
 const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement => {
   const tx = item.transaction
-  const safeTx = useSafeTransactionFromDetails(txDetails)
   const { safe } = useSafeInfo()
   const expired = isExpiredProposal(tx, safe.nonce)
   const txStatusLabel = useTransactionStatus(tx)
   const isPending = useIsPending(tx.id)
   const isQueue = isTxQueued(tx.txStatus) && !expired
+  const safeTx = useSafeTransactionFromDetails(isQueue ? txDetails : undefined)
   const awaitingExecution = isAwaitingExecution(tx.txStatus)
   const nonce = isMultisigExecutionInfo(tx.executionInfo) ? tx.executionInfo.nonce : undefined
   const requiredConfirmations = isMultisigExecutionInfo(tx.executionInfo)

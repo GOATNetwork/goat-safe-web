@@ -81,7 +81,7 @@ export const makeTxFromDetails = (txDetails: TransactionDetails): Transaction =>
     ? isMultisigDetailedExecutionInfo(txDetails.detailedExecutionInfo)
       ? txDetails.detailedExecutionInfo.submittedAt
       : now
-    : txDetails.executedAt || now
+    : txDetails.executedAt ?? (txDetails.txHash ? 0 : now)
 
   return {
     type: TransactionListItemType.TRANSACTION,
@@ -258,31 +258,34 @@ export const enrichTransactionDetailsFromHistory = (details: TransactionDetails,
   details.txHash = executedTx.txHash
   details.executedAt = executedTx.timestamp
   details.detailedExecutionInfo.safeTxHash = executedTx.safeTxHash
-  details.detailedExecutionInfo.executor = addressEx(executedTx.executor)
+  details.detailedExecutionInfo.executor = executedTx.executor ? addressEx(executedTx.executor) : undefined
   return true
 }
 
 export const partiallyDecodedTransaction = (executedTx: TxHistoryItem, safeAddress: string): DetailedTransaction => {
-  const dataByteLength = executedTx.decodedTxData?.data ? Buffer.byteLength(executedTx.decodedTxData?.data) : 0
+  const { decodedTxData: data, executor, timestamp } = executedTx
+  const nonce = data?.nonce ?? executedTx.nonce ?? 0
+  const dataByteLength = data?.data ? Buffer.byteLength(data.data) : 0
   const dataSize = dataByteLength >= 2 ? Math.floor((dataByteLength - 2) / 2) : 0
+  const txInfo = {
+    type: TransactionInfoType.CUSTOM as const,
+    to: addressEx(data?.to ?? '0x'),
+    dataSize: dataSize.toString(),
+    value: data?.value ?? '0',
+    isCancellation: false,
+  }
 
   return {
     type: TransactionListItemType.TRANSACTION,
     conflictType: ConflictType.NONE,
     transaction: {
       id: executedTx.txId,
-      timestamp: executedTx.timestamp,
+      timestamp: timestamp ?? 0,
       txStatus: TransactionStatus.SUCCESS,
-      txInfo: {
-        type: TransactionInfoType.CUSTOM,
-        to: addressEx(executedTx.decodedTxData?.to ?? '0x'),
-        dataSize: dataSize.toString(),
-        value: executedTx.decodedTxData?.value ?? '0',
-        isCancellation: false,
-      },
+      txInfo,
       executionInfo: {
         type: DetailedExecutionInfoType.MULTISIG,
-        nonce: executedTx.decodedTxData?.nonce ?? 0,
+        nonce,
         confirmationsRequired: 0,
         confirmationsSubmitted: 1,
         missingSigners: [],
@@ -291,38 +294,32 @@ export const partiallyDecodedTransaction = (executedTx: TxHistoryItem, safeAddre
     details: {
       safeAddress: safeAddress,
       txId: executedTx.txId,
-      executedAt: executedTx.timestamp,
+      executedAt: timestamp,
       txStatus: TransactionStatus.SUCCESS,
       txHash: executedTx.txHash,
-      txInfo: {
-        type: TransactionInfoType.CUSTOM,
-        to: addressEx(executedTx.decodedTxData?.to ?? '0x'),
-        dataSize: dataSize.toString(),
-        value: executedTx.decodedTxData?.value ?? '0',
-        isCancellation: false,
-      },
-      txData: {
-        hexData: executedTx.decodedTxData?.data ?? '',
-        to: addressEx(executedTx.decodedTxData?.to ?? '0x'),
-        value: executedTx.decodedTxData?.value ?? '0',
-        operation: executedTx.decodedTxData?.operation.valueOf() ?? 0,
+      txInfo,
+      txData: data && {
+        hexData: data.data,
+        to: addressEx(data.to),
+        value: data.value,
+        operation: data.operation.valueOf(),
         trustedDelegateCallTarget: false,
       },
       detailedExecutionInfo: {
         type: DetailedExecutionInfoType.MULTISIG,
         submittedAt: 0,
-        nonce: executedTx.decodedTxData?.nonce ?? 0,
-        safeTxGas: executedTx.decodedTxData?.safeTxGas.toString() ?? '0',
-        baseGas: executedTx.decodedTxData?.baseGas.toString() ?? '0',
-        gasPrice: executedTx.decodedTxData?.gasPrice.toString() ?? '0',
-        gasToken: executedTx.decodedTxData?.gasToken ?? '',
-        refundReceiver: addressEx(executedTx.decodedTxData?.refundReceiver ?? '0x'),
+        nonce,
+        safeTxGas: data?.safeTxGas.toString() ?? '0',
+        baseGas: data?.baseGas.toString() ?? '0',
+        gasPrice: data?.gasPrice.toString() ?? '0',
+        gasToken: data?.gasToken ?? '',
+        refundReceiver: addressEx(data?.refundReceiver ?? '0x'),
         safeTxHash: executedTx.safeTxHash,
         signers: [],
         confirmationsRequired: 0,
         confirmations: [],
         trusted: true,
-        executor: addressEx(executedTx.executor),
+        executor: executor ? addressEx(executor) : undefined,
       },
     },
   }
