@@ -7,13 +7,14 @@ import useSafeInfo from '@/hooks/useSafeInfo'
 import React, { type ReactElement } from 'react'
 import type { TransactionSummary } from '@safe-global/safe-gateway-typescript-sdk'
 import { Operation } from '@safe-global/safe-gateway-typescript-sdk'
-import { Box } from '@mui/material'
+import { Alert, Box } from '@mui/material'
 
 import TxSigners from '@/components/transactions/TxSigners'
 import Summary from '@/components/transactions/TxDetails/Summary'
 import TxData from '@/components/transactions/TxDetails/TxData'
 import {
   isAwaitingExecution,
+  isExpiredProposal,
   isModuleExecutionInfo,
   isMultiSendTxInfo,
   isMultisigDetailedExecutionInfo,
@@ -49,7 +50,8 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
   )
   const approvals = record?.approvals
   const conflicts = record?.isolated?.filter((i) => i.reason === 'conflict') ?? []
-  const isQueue = isTxQueued(txSummary.txStatus)
+  const expired = isExpiredProposal(txSummary, safe.nonce)
+  const isQueue = isTxQueued(txSummary.txStatus) && !expired
   const awaitingExecution = isAwaitingExecution(txSummary.txStatus)
   const isUnsigned =
     isMultisigExecutionInfo(txSummary.executionInfo) && txSummary.executionInfo.confirmationsSubmitted === 0
@@ -67,6 +69,12 @@ const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement 
       {/* /Details */}
       <div className={`${css.details} ${isUnsigned ? css.noSigners : ''}`}>
         <div className={css.txData}>
+          {expired && (
+            <Alert severity="info">
+              This Safe has already used nonce {txDetails.detailedExecutionInfo.nonce}. This proposal is read-only. No
+              matching execution has been verified.
+            </Alert>
+          )}
           {txDetails.verificationError && (
             <Box p={2} color="error.main" role="alert">
               Signatures not counted. {txDetails.verificationError}. Refresh to verify again.

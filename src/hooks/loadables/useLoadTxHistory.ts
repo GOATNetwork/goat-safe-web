@@ -9,7 +9,8 @@ import { useAppDispatch } from '@/store'
 import { showNotification } from '@/store/notificationsSlice'
 import { getSafeContract } from '@/utils/safe-versions'
 import type { SafeTransactionData } from '@safe-global/safe-core-sdk-types'
-import type { Result } from 'ethers/lib/utils'
+import { hexDataSlice, isHexString, type Result } from 'ethers/lib/utils'
+import type { providers } from 'ethers'
 import { buildMultisigTxId } from '@/utils/tx-id'
 
 export type TxHistoryItem = {
@@ -25,16 +26,23 @@ export type TxHistory = {
   [txId: string]: TxHistoryItem
 }
 
+// ExecutionSuccess and ExecutionFailure kept the same event signatures when
+// Safe started indexing txHash. Each log must be read using its own layout.
+function executionHash({ topics, data }: providers.Log): string | undefined {
+  if (topics.length === 1 && isHexString(data, 64)) return hexDataSlice(data, 0, 32)
+  if (topics.length === 2 && isHexString(topics[1], 32) && isHexString(data, 32)) return topics[1].toLowerCase()
+}
+
 function parseDecodedTxData(decodedTxData: Result, nonce: number): SafeTransactionData {
   const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver] = decodedTxData
   return {
     to,
-    value,
+    value: value.toString(),
     data,
     operation,
-    safeTxGas,
-    baseGas,
-    gasPrice,
+    safeTxGas: safeTxGas.toString(),
+    baseGas: baseGas.toString(),
+    gasPrice: gasPrice.toString(),
     gasToken,
     refundReceiver,
     nonce,
@@ -56,34 +64,56 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
 
       if (!safeContract) return
 
-      const logs = await safeContract.queryFilter(safeContract.filters.ExecutionSuccess(), 0, 'latest')
+      const success = safeContract.interface.getEventTopic('ExecutionSuccess')
+      const failure = safeContract.interface.getEventTopic('ExecutionFailure')
+      const logs = await provider.getLogs({
+        address: safeAddress,
+        topics: [[success, failure]],
+        fromBlock: 0,
+        toBlock: 'latest',
+      })
+      const executions = []
+      const executionCounts = new Map<string, number>()
+      for (const log of logs) {
+        if (log.removed || log.address.toLowerCase() !== safeAddress.toLowerCase()) continue
+        const topic = log.topics[0]
+        if (topic !== success && topic !== failure) continue
+        const safeTxHash = executionHash(log)
+        if (!safeTxHash) continue
+        executionCounts.set(log.transactionHash, (executionCounts.get(log.transactionHash) ?? 0) + 1)
+        executions.push({ log, safeTxHash, nonce: executions.length })
+      }
 
-      let txs = await Promise.all(
-        logs.map(async (log, i) => {
-          const [timestamp, { executor, decodedTxData }]: [
-            number,
-            { executor: string; decodedTxData: Result | undefined },
-          ] = await Promise.all([
-            provider.getBlock(log.blockNumber).then((block) => block.timestamp * 1000),
-            provider.getTransaction(log.transactionHash).then((tx) => {
+      // A failed execution also consumes a nonce, but must never mark a proposal successful.
+      const txs = await Promise.all(
+        executions
+          .filter(({ log }) => log.topics[0] === success)
+          .map(async ({ log, safeTxHash, nonce }) => {
+            const [block, tx] = await Promise.all([
+              provider.getBlock(log.blockNumber),
+              provider.getTransaction(log.transactionHash),
+            ])
+            let decodedTxData: SafeTransactionData | undefined
+            // A relayer or a nested execution may have unrelated outer calldata.
+            if (tx.to?.toLowerCase() === safeAddress.toLowerCase() && executionCounts.get(log.transactionHash) === 1) {
               try {
-                const decodedTxData = safeContract.interface.decodeFunctionData('execTransaction', tx.data)
-                return { executor: tx.from, decodedTxData }
-              } catch (e) {
-                return { executor: tx.from, decodedTxData: undefined }
+                decodedTxData = parseDecodedTxData(
+                  safeContract.interface.decodeFunctionData('execTransaction', tx.data),
+                  nonce,
+                )
+              } catch {
+                // Retain the execution event even when the call cannot be decoded.
               }
-            }),
-          ])
-
-          return {
-            txId: buildMultisigTxId(safeAddress, log.args.txHash),
-            txHash: log.transactionHash,
-            safeTxHash: log.args.txHash,
-            timestamp,
-            executor,
-            decodedTxData: decodedTxData ? parseDecodedTxData(decodedTxData, i) : undefined,
-          }
-        }),
+            }
+            return {
+              txId: buildMultisigTxId(safeAddress, safeTxHash),
+              txHash: log.transactionHash,
+              safeTxHash,
+              timestamp: block.timestamp * 1000,
+              executor: tx.from,
+              decodedTxData,
+            }
+          }),
       )
 
       return txs.reduce((acc, tx) => {
@@ -91,8 +121,9 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
         return acc
       }, {} as TxHistory)
     },
+    // pollCount deliberately refreshes history even when the Safe is unchanged.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [safeAddress, provider, pollCount],
+    [safeAddress, safe.version, provider, pollCount],
     false,
   )
 

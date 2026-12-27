@@ -3,13 +3,13 @@ import useAsync from './useAsync'
 import useSafeInfo from './useSafeInfo'
 import { selectAddedTxs } from '@/store/addedTxsSlice'
 import { isEqual } from 'lodash'
-import { extractTxDetails } from '@/services/tx/extractTxInfo'
+import { describeHistory, verifiedDetails } from '@/services/tx/verifiedDetails'
 import {
   partiallyDecodedTransaction,
   enrichTransactionDetailsFromHistory,
-  getTxKeyFromTxId,
   makeTxFromDetails,
 } from '@/utils/transactions'
+import { buildMultisigTxId, normalizeTxId } from '@/utils/tx-id'
 import { type DetailedTransaction, isDetailedTransactionListItem } from '@/utils/transaction-guards'
 import { selectTxHistory } from '@/store/txHistorySlice'
 
@@ -36,25 +36,23 @@ const useTxHistory = (): {
       const results: Array<DetailedTransaction | undefined> = await Promise.all(
         Object.values(executedTransactions)
           .map(async (executedTx) => {
-            let txKey = getTxKeyFromTxId(executedTx.txId)
-            if (!txKey) return
-
+            const txKey = executedTx.safeTxHash.toLowerCase()
+            if (normalizeTxId(executedTx.txId) !== buildMultisigTxId(safeAddress, txKey)) return
             const tx = transactions?.[txKey]
-
-            if (!tx) {
-              return partiallyDecodedTransaction(executedTx, safeAddress)
+            if (tx) {
+              try {
+                const details = await verifiedDetails(safeAddress, tx, safe, txKey)
+                if (enrichTransactionDetailsFromHistory(details, executedTx)) {
+                  return { ...makeTxFromDetails(details), details }
+                }
+              } catch {
+                // An unreadable local record must not hide the on-chain history.
+              }
             }
 
-            const details = await extractTxDetails(safeAddress, tx, safe)
-
-            enrichTransactionDetailsFromHistory(details, executedTx)
-
-            const transaction = makeTxFromDetails(details)
-
-            return {
-              ...transaction,
-              details,
-            }
+            const entry = partiallyDecodedTransaction(executedTx, safeAddress)
+            if (executedTx.decodedTxData) describeHistory(entry.details, executedTx.decodedTxData, safe)
+            return entry
           })
           .reverse(),
       )

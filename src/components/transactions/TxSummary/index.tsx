@@ -9,9 +9,10 @@ import TxInfo from '@/components/transactions/TxInfo'
 import SignTxButton from '@/components/transactions/SignTxButton'
 import ExecuteTxButton from '@/components/transactions/ExecuteTxButton'
 import css from './styles.module.css'
-import useWallet from '@/hooks/wallets/useWallet'
+import useSafeInfo from '@/hooks/useSafeInfo'
 import {
   isAwaitingExecution,
+  isExpiredProposal,
   isMultisigExecutionInfo,
   isTxQueued,
   type TransactionDetails,
@@ -49,10 +50,11 @@ type TxSummaryProps = {
 const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement => {
   const tx = item.transaction
   const safeTx = useSafeTransactionFromDetails(txDetails)
-  const wallet = useWallet()
+  const { safe } = useSafeInfo()
+  const expired = isExpiredProposal(tx, safe.nonce)
   const txStatusLabel = useTransactionStatus(tx)
   const isPending = useIsPending(tx.id)
-  const isQueue = isTxQueued(tx.txStatus)
+  const isQueue = isTxQueued(tx.txStatus) && !expired
   const awaitingExecution = isAwaitingExecution(tx.txStatus)
   const nonce = isMultisigExecutionInfo(tx.executionInfo) ? tx.executionInfo.nonce : undefined
   const requiredConfirmations = isMultisigExecutionInfo(tx.executionInfo)
@@ -66,8 +68,6 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
 
   const isTrusted = isTrustedTx(tx)
 
-  classNames(css.gridContainer, isQueue ? css.columnTemplate : css.columnTemplateTxHistory)
-
   return (
     <Box
       data-testid="transaction-item"
@@ -80,7 +80,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         </Box>
       )}
 
-      {nonce && !isGrouped && (
+      {nonce !== undefined && !isGrouped && (
         <Box data-testid="nonce" gridArea="nonce">
           {nonce}
         </Box>
@@ -150,7 +150,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         color={({ palette }) => getStatusColor(tx.txStatus, palette)}
         className={classNames({ [css.untrusted]: !isTrusted })}
       >
-        {isPending && <CircularProgress size={14} color="inherit" />}
+        {isPending && !expired && <CircularProgress size={14} color="inherit" />}
 
         <Typography variant="caption" fontWeight="bold" color={({ palette }) => getStatusColor(tx.txStatus, palette)}>
           {txStatusLabel}

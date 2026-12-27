@@ -141,6 +141,10 @@ export const isDetailedTransactionListItem = (value: TransactionListItem | undef
 export const isMultisigExecutionInfo = (value?: ExecutionInfo): value is MultisigExecutionInfo =>
   value?.type === DetailedExecutionInfoType.MULTISIG
 
+// A consumed nonce makes the proposal read-only. It cannot tell us which transaction executed.
+export const isExpiredProposal = (tx: TransactionSummary, safeNonce: number): boolean =>
+  isTxQueued(tx.txStatus) && isMultisigExecutionInfo(tx.executionInfo) && tx.executionInfo.nonce < safeNonce
+
 export const isModuleExecutionInfo = (value?: ExecutionInfo): value is ModuleExecutionInfo =>
   value?.type === DetailedExecutionInfoType.MODULE
 

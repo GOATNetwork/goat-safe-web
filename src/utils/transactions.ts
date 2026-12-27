@@ -39,6 +39,7 @@ import { id } from 'ethers/lib/utils'
 import { isEmptyHexData } from '@/utils/hex'
 import type { TxHistoryItem } from '@/hooks/loadables/useLoadTxHistory'
 import { addressEx } from '@/utils/addresses'
+import { buildMultisigTxId, normalizeTxId } from './tx-id'
 
 export const makeTxFromDetails = (txDetails: TransactionDetails): Transaction => {
   const getMissingSigners = ({
@@ -246,11 +247,19 @@ export const getTxKeyFromTxId = (txId: string) => {
 }
 
 export const enrichTransactionDetailsFromHistory = (details: TransactionDetails, executedTx: TxHistoryItem) => {
+  const expected = buildMultisigTxId(details.safeAddress, details.detailedExecutionInfo.safeTxHash)
+  if (
+    normalizeTxId(details.txId) !== expected ||
+    normalizeTxId(executedTx.txId) !== expected ||
+    executedTx.safeTxHash.toLowerCase() !== details.detailedExecutionInfo.safeTxHash.toLowerCase()
+  )
+    return false
   details.txStatus = TransactionStatus.SUCCESS
   details.txHash = executedTx.txHash
   details.executedAt = executedTx.timestamp
   details.detailedExecutionInfo.safeTxHash = executedTx.safeTxHash
   details.detailedExecutionInfo.executor = addressEx(executedTx.executor)
+  return true
 }
 
 export const partiallyDecodedTransaction = (executedTx: TxHistoryItem, safeAddress: string): DetailedTransaction => {
