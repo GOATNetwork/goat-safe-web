@@ -1,3 +1,4 @@
+import { isContractSignatureData, type GoatSafeSignature } from './safeSignature'
 import type { OperationType, SafeTransaction } from '@safe-global/safe-core-sdk-types'
 import { type SafeTransactionData } from '@safe-global/safe-core-sdk-types'
 import {
@@ -189,6 +190,12 @@ export const extractTxDetails = async (
   return {
     safeAddress,
     txId: proposedTxId,
+    contractSignatures: Object.fromEntries(
+      Array.from(safeTx.signatures, ([key, sig]) => [
+        key.toLowerCase(),
+        isContractSignatureData(sig.data, (sig as GoatSafeSignature).isContractSignature),
+      ]),
+    ),
     txStatus,
     txInfo,
     txData,

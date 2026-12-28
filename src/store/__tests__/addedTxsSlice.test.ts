@@ -123,20 +123,9 @@ describe('addedTxsSlice', () => {
 
       const stateC = addedTxsSlice.reducer(stateB, addOrUpdateTx({ chainId: '1', safeAddress: '0x0', tx: tx2, txKey }))
 
-      expect(stateC).toEqual({
-        '1': {
-          '0x0': {
-            [txKey]: {
-              data: tx.data,
-              signatures: {
-                '0x1234567890123456789012345678901234567890': '0x123',
-                '0x4567890123456789012345678901234567890123': '0x457',
-              },
-              timestamp: expect.any(Number),
-            },
-          },
-        },
-      })
+      // A conflicting signature cannot silently replace an existing owner's vote.
+      expect(stateC).toEqual(stateB)
+      expect(stateC['1']['0x0'][txKey].signatures['0x4567890123456789012345678901234567890123']).toBe('0x456')
     })
   })
 

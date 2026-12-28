@@ -8,7 +8,7 @@ import useSafeInfo from '../useSafeInfo'
 import { Errors, logError } from '@/services/exceptions'
 import { POLLING_INTERVAL } from '@/config/constants'
 import { useSafeImplementation, useSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
-import { addressEx } from '@/utils/addresses'
+import { addressEx, sameAddress } from '@/utils/addresses'
 import type Safe from '@safe-global/protocol-kit'
 import { _SAFE_DEPLOYMENTS, _SAFE_L2_DEPLOYMENTS } from '@safe-global/safe-deployments/dist/deployments'
 import semverSatisfies from 'semver/functions/satisfies'
@@ -79,7 +79,6 @@ export const useLoadSafeInfo = (): AsyncResult<SafeInfo> => {
   const sdk = useSafeSDK()
   const implementation = useSafeImplementation()
   const { safe } = useSafeInfo()
-  const isStoredSafeValid = safe.chainId === chainId && safe.address.value === address
 
   const [data, error, loading] = useAsync<SafeInfo | undefined>(async () => {
     if (!sdk || !implementation) return
@@ -100,12 +99,10 @@ export const useLoadSafeInfo = (): AsyncResult<SafeInfo> => {
     }
   }, [error])
 
-  return [
-    // Return stored SafeInfo between polls
-    data ?? (isStoredSafeValid ? safe : data),
-    error,
-    loading,
-  ]
+  // Both the last RPC result and the store can still belong to the previous route.
+  const matchesRoute = (info: SafeInfo) => info.chainId === chainId && sameAddress(info.address.value, address)
+  const current = data && matchesRoute(data) ? data : matchesRoute(safe) ? safe : undefined
+  return [current, error, loading]
 }
 
 export default useLoadSafeInfo

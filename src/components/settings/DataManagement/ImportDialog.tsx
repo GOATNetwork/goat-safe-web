@@ -2,6 +2,9 @@ import { DialogContent, Alert, AlertTitle, DialogActions, Button, Box, SvgIcon }
 import type { ReactElement, Dispatch, SetStateAction } from 'react'
 
 import ModalDialog from '@/components/common/ModalDialog'
+import { useState } from 'react'
+import { getWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { verifyBackup } from '@/services/tx/backup'
 import { useAppDispatch } from '@/store'
 import { addedSafesSlice } from '@/store/addedSafesSlice'
 import { addressBookSlice } from '@/store/addressBookSlice'
@@ -54,7 +57,30 @@ export const ImportDialog = ({
     onClose?.()
   }
 
-  const handleImport = () => {
+  const [checking, setChecking] = useState(false)
+  const [failure, setFailure] = useState('')
+  const handleImport = async () => {
+    if (checking) return
+    let hasIsolated = false
+    if (addedTxs) {
+      setChecking(true)
+      try {
+        const previous = dispatch((_, get) => get().addedTxs)
+        const checked = await verifyBackup(getWeb3ReadOnly(), addedTxs, previous)
+        hasIsolated = Object.values(checked).some((safes) =>
+          Object.values(safes).some((queue) => Object.values(queue).some((record) => !!record.isolated?.length)),
+        )
+        dispatch((save, get) => {
+          if (get().addedTxs !== previous) throw new Error('Queue changed. Review the backup again.')
+          save(addedTxsSlice.actions.setAddedTxs(checked))
+        })
+      } catch (e) {
+        setFailure((e as Error).message)
+        return
+      } finally {
+        setChecking(false)
+      }
+    }
     if (addressBook) {
       dispatch(addressBookSlice.actions.setAddressBook(addressBook))
     }
@@ -65,10 +91,6 @@ export const ImportDialog = ({
 
     if (customTokens) {
       dispatch(customTokensSlice.actions.setCustomTokens(customTokens))
-    }
-
-    if (addedTxs) {
-      dispatch(addedTxsSlice.actions.setAddedTxs(addedTxs))
     }
 
     if (settings) {
@@ -85,9 +107,11 @@ export const ImportDialog = ({
 
     dispatch(
       showNotification({
-        variant: 'success',
+        variant: hasIsolated ? 'warning' : 'success',
         groupKey: 'global-import-success',
-        message: 'Successfully imported data',
+        message: hasIsolated
+          ? 'Data imported. Some signatures were kept separately. Review the affected transactions in Queue.'
+          : 'Successfully imported data',
       }),
     )
 
@@ -95,8 +119,17 @@ export const ImportDialog = ({
   }
 
   return (
-    <ModalDialog open onClose={handleClose} dialogTitle="Data import" hideChainIndicator>
+    <ModalDialog
+      open
+      onClose={() => {
+        if (!checking) handleClose()
+      }}
+      dialogTitle="Data import"
+      hideChainIndicator
+    >
       <DialogContent>
+        {failure && <Alert severity="error">Import blocked. {failure}</Alert>}
+        {checking && <Alert severity="info">Verifying Safe queue signatures…</Alert>}
         {!jsonData || !fileName ? (
           <Box mt={2}>
             <ImportFileUpload setFileName={setFileName} setJsonData={setJsonData} />
@@ -129,15 +162,17 @@ export const ImportDialog = ({
             {!isDisabled && (
               <Alert severity="warning">
                 <AlertTitle sx={{ fontWeight: 700 }}>Overwrite your current data?</AlertTitle>
-                This action will overwrite your current data for all imported sections.
+                Queue signatures will be verified and merged. Other imported sections will overwrite your current data.
               </Alert>
             )}
           </>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose}>Cancel</Button>
-        <Button onClick={handleImport} variant="contained" disableElevation disabled={isDisabled}>
+        <Button disabled={checking} onClick={handleClose}>
+          Cancel
+        </Button>
+        <Button onClick={handleImport} variant="contained" disableElevation disabled={isDisabled || checking}>
           Import
         </Button>
       </DialogActions>

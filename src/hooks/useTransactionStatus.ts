@@ -1,7 +1,8 @@
 import { ReplaceTxHoverContext } from '@/components/transactions/GroupedTxListItems/ReplaceTxHoverProvider'
 import { useAppSelector } from '@/store'
 import { PendingStatus, selectPendingTxById } from '@/store/pendingTxsSlice'
-import { isSignableBy } from '@/utils/transaction-guards'
+import { isExpiredProposal, isSignableBy } from '@/utils/transaction-guards'
+import useSafeInfo from './useSafeInfo'
 import type { TransactionSummary } from '@safe-global/safe-gateway-typescript-sdk'
 import { TransactionStatus } from '@safe-global/safe-gateway-typescript-sdk'
 import { useContext } from 'react'
@@ -34,8 +35,11 @@ const useTransactionStatus = (txSummary: TransactionSummary): string => {
   const { txStatus, id } = txSummary
 
   const { replacedTxIds } = useContext(ReplaceTxHoverContext)
+  const { safe } = useSafeInfo()
   const wallet = useWallet()
   const pendingTx = useAppSelector((state) => selectPendingTxById(state, id))
+
+  if (isExpiredProposal(txSummary, safe.nonce)) return 'Expired'
 
   if (replacedTxIds.includes(id)) {
     return STATUS_LABELS[ReplacedStatus]

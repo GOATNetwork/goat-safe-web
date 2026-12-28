@@ -1,12 +1,7 @@
+import * as executionSender from '../sendExecution'
 import { setSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import type Safe from '@safe-global/protocol-kit'
-import type { SafeTransactionDataPartial, TransactionResult } from '@safe-global/safe-core-sdk-types'
-import {
-  TransactionInfoType,
-  TransactionStatus,
-  DetailedExecutionInfoType,
-} from '@safe-global/safe-gateway-typescript-sdk'
-import extractTxInfo from '../../extractTxInfo'
+import type { SafeTransactionDataPartial } from '@safe-global/safe-core-sdk-types'
 import * as txEvents from '../../txEvents'
 import {
   createTx as createTxLibrary,
@@ -20,9 +15,7 @@ import { waitFor } from '@/tests/test-utils'
 
 import type { EIP1193Provider, OnboardAPI, WalletState, AppState } from '@web3-onboard/core'
 import { hexZeroPad } from 'ethers/lib/utils'
-import { addressEx } from '@/utils/addresses'
 import type { EternalSafeTransaction } from '@/store/addedTxsSlice'
-import type { TransactionDetails } from '@/utils/transaction-guards'
 
 // Mock getTransactionDetails
 jest.mock('@safe-global/safe-gateway-typescript-sdk', () => ({
@@ -46,15 +39,6 @@ jest.mock('@safe-global/safe-gateway-typescript-sdk', () => ({
   TransactionInfoType: {
     CUSTOM: 0,
   },
-}))
-
-// Mock extractTxInfo
-jest.mock('../../extractTxInfo', () => ({
-  __esModule: true,
-  default: jest.fn(() => ({
-    txParams: {},
-    signatures: [],
-  })),
 }))
 
 const mockProvider = {
@@ -103,37 +87,6 @@ const mockOnboard = {
   },
 } as unknown as OnboardAPI
 
-const mockTxDetails: TransactionDetails = {
-  safeAddress: '',
-  txId: '',
-  txStatus: TransactionStatus.AWAITING_CONFIRMATIONS,
-  txInfo: {
-    type: TransactionInfoType.CUSTOM,
-    to: addressEx('0x'),
-    dataSize: '0',
-    value: '0',
-    isCancellation: false,
-  },
-  detailedExecutionInfo: {
-    type: DetailedExecutionInfoType.MULTISIG,
-    submittedAt: 0,
-    nonce: 0,
-    safeTxGas: '0',
-    baseGas: '0',
-    gasPrice: '0',
-    gasToken: '',
-    refundReceiver: addressEx('0x'),
-    safeTxHash: '',
-    executor: addressEx('0x'),
-    signers: [],
-    confirmationsRequired: 0,
-    confirmations: [],
-    rejectors: [],
-    gasTokenInfo: undefined,
-    trusted: true,
-  },
-}
-
 // Mock Safe SDK
 const mockSafeSDK = {
   createTransaction: jest.fn(() => ({
@@ -147,13 +100,7 @@ const mockSafeSDK = {
     addSignature: jest.fn(),
   })),
   signTransaction: jest.fn(() => Promise.resolve({})),
-  executeTransaction: jest.fn(() =>
-    Promise.resolve({
-      transactionResponse: {
-        wait: jest.fn(() => Promise.resolve({})),
-      },
-    }),
-  ),
+
   connect: jest.fn(() => Promise.resolve(mockSafeSDK)),
   getChainId: jest.fn(() => Promise.resolve(4)),
   getAddress: jest.fn(() => '0x0000000000000000000000000000000000000123'),
@@ -172,6 +119,10 @@ describe('txSender', () => {
     setSafeSDK(mockSafeSDK)
 
     jest.spyOn(txEvents, 'txDispatch')
+    jest.spyOn(executionSender, 'sendExecution').mockResolvedValue({
+      hash: '0x01',
+      response: { wait: jest.fn(() => Promise.resolve({ status: 1, logs: [] })) },
+    } as unknown as Awaited<ReturnType<typeof executionSender.sendExecution>>)
   })
 
   beforeEach(() => {
@@ -217,14 +168,31 @@ describe('txSender', () => {
   })
 
   describe('createExistingTx', () => {
-    it('should create a tx from an existing proposal', async () => {
-      const tx = await createExistingTx('4', mockTxDetails)
-
-      expect(extractTxInfo).toHaveBeenCalled()
-      expect(mockSafeSDK.createTransaction).toHaveBeenCalled()
-
-      expect(tx).toBeDefined()
-      expect(tx.addSignature).toBeDefined()
+    it('restores the exact stored data and short contract signature without SDK reconstruction', () => {
+      const signer = hexZeroPad('0x42', 20)
+      const data = {
+        to: signer,
+        data: '0x',
+        value: '0',
+        operation: 0,
+        nonce: 0,
+        safeTxGas: '0',
+        baseGas: '0',
+        gasPrice: '0',
+        gasToken: signer,
+        refundReceiver: signer,
+      }
+      const tx = createExistingTx({
+        data,
+        signatures: { [signer]: '0x1201' },
+        signatureTypes: { [signer]: 'eip1271' },
+        timestamp: 1,
+      })
+      expect(tx.data).toEqual(data)
+      expect(tx.data).not.toBe(data)
+      expect(tx.signatures.get(signer)?.dynamicPart()).toContain('1201')
+      expect(tx.legacySigners.size).toBe(0)
+      expect(mockSafeSDK.createTransaction).not.toHaveBeenCalled()
     })
   })
 
@@ -393,7 +361,10 @@ describe('txSender', () => {
   })
 
   describe('dispatchTxExecution', () => {
-    it('should execute a tx', async () => {
+    beforeEach(() => {
+      window.localStorage.removeItem('GOATSAFE__execution__5__tx_id_123')
+    })
+    it('does not report success for a receipt with no matching events', async () => {
       const txId = 'tx_id_123'
       const safeAddress = hexZeroPad('0x123', 20)
 
@@ -406,14 +377,14 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', safeAddress)
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSED', { txId, safeAddress })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
+      expect(txEvents.txDispatch).not.toHaveBeenCalledWith('PROCESSED', { txId, safeAddress })
     })
 
     it('should fail executing a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() => Promise.reject(new Error('error')))
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() => Promise.reject(new Error('error')))
 
       const txId = 'tx_id_123'
       const safeAddress = hexZeroPad('0x123', 20)
@@ -427,17 +398,18 @@ describe('txSender', () => {
 
       await expect(dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', safeAddress)).rejects.toThrow('error')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('FAILED', { txId, error: new Error('error') })
     })
 
     it('should revert a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() =>
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() =>
         Promise.resolve({
-          transactionResponse: {
+          hash: '0x02',
+          response: {
             wait: jest.fn(() => Promise.resolve({ status: 0 })),
           },
-        } as unknown as TransactionResult),
+        } as unknown as Awaited<ReturnType<typeof executionSender.sendExecution>>),
       )
 
       const txId = 'tx_id_123'
@@ -451,9 +423,9 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
       expect(txEvents.txDispatch).toHaveBeenCalledWith('REVERTED', {
         txId,
         error: new Error('Transaction reverted by EVM'),
@@ -461,12 +433,15 @@ describe('txSender', () => {
     })
 
     it('should cancel a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() =>
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() =>
         Promise.resolve({
-          transactionResponse: {
-            wait: jest.fn(() => Promise.reject({ code: ErrorCode.TRANSACTION_REPLACED, reason: 'cancelled' })),
+          hash: '0x03',
+          response: {
+            wait: jest.fn(() =>
+              Promise.reject({ code: ErrorCode.TRANSACTION_REPLACED, reason: 'cancelled', receipt: { status: 1 } }),
+            ),
           },
-        } as unknown as TransactionResult),
+        } as unknown as Awaited<ReturnType<typeof executionSender.sendExecution>>),
       )
 
       const txId = 'tx_id_123'
@@ -480,25 +455,26 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
 
       await waitFor(() =>
         expect(txEvents.txDispatch).toHaveBeenCalledWith('FAILED', {
           txId: 'tx_id_123',
-          error: new Error(JSON.stringify({ code: ErrorCode.TRANSACTION_REPLACED, reason: 'cancelled' })),
+          error: new Error('Transaction cancelled'),
         }),
       )
     })
 
     it('should reprice a tx', async () => {
-      jest.spyOn(mockSafeSDK, 'executeTransaction').mockImplementationOnce(() =>
+      jest.spyOn(executionSender, 'sendExecution').mockImplementationOnce(() =>
         Promise.resolve({
-          transactionResponse: {
+          hash: '0x04',
+          response: {
             wait: jest.fn(() => Promise.reject({ code: ErrorCode.TRANSACTION_REPLACED, reason: 'repriced' })),
           },
-        } as unknown as TransactionResult),
+        } as unknown as Awaited<ReturnType<typeof executionSender.sendExecution>>),
       )
 
       const txId = 'tx_id_123'
@@ -512,9 +488,9 @@ describe('txSender', () => {
 
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
-      expect(mockSafeSDK.executeTransaction).toHaveBeenCalled()
+      expect(executionSender.sendExecution).toHaveBeenCalled()
       expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
       expect(txEvents.txDispatch).not.toHaveBeenCalledWith('FAILED')
     })
   })

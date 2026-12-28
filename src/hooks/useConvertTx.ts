@@ -1,27 +1,18 @@
-import extractTxInfo from '@/services/tx/extractTxInfo'
+import { useMemo } from 'react'
 import type { TransactionDetails } from '@/utils/transaction-guards'
-import type { SafeTransaction } from '@safe-global/safe-core-sdk-types'
-import EthSafeTransaction from '@safe-global/protocol-kit/dist/src/utils/transactions/SafeTransaction'
-import { EthSafeSignature } from '@safe-global/protocol-kit'
-import { useEffect, useState } from 'react'
+import { useAppSelector } from '@/store'
+import { createExistingTx } from '@/services/tx/tx-sender/create'
+import useSafeInfo from './useSafeInfo'
 
-export const useSafeTransactionFromDetails = (
-  txDetails: TransactionDetails | undefined,
-): SafeTransaction | undefined => {
-  const [safeTx, setSafeTx] = useState<SafeTransaction | undefined>()
-
-  useEffect(() => {
-    if (txDetails) {
-      const { txParams, signatures } = extractTxInfo(txDetails, txDetails.safeAddress)
-
-      const safeTx = new EthSafeTransaction(txParams)
-      Object.entries(signatures).forEach(([signer, data]) => {
-        safeTx.addSignature(new EthSafeSignature(signer, data))
-      })
-
-      setSafeTx(safeTx)
-    }
-  }, [txDetails])
-
-  return safeTx
+export const useSafeTransactionFromDetails = (details?: TransactionDetails) => {
+  const {
+    safeAddress,
+    safe: { chainId },
+  } = useSafeInfo()
+  const hash = details?.detailedExecutionInfo?.safeTxHash
+  const record = useAppSelector((state) => {
+    if (!hash || !safeAddress || details?.safeAddress?.toLowerCase() !== safeAddress.toLowerCase()) return
+    return state.addedTxs[chainId]?.[safeAddress]?.[hash]
+  })
+  return useMemo(() => (record ? createExistingTx(record) : undefined), [record])
 }

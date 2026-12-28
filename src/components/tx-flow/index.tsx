@@ -1,3 +1,4 @@
+import { SignatureResult } from '@/components/tx/SignOrExecuteForm/SignatureResult'
 import { createContext, type ReactElement, type ReactNode, useState, useEffect, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import TxModalDialog from '@/components/common/TxModalDialog'
@@ -9,7 +10,12 @@ const noop = () => {}
 
 export type TxModalContextType = {
   txFlow: JSX.Element | undefined
-  setTxFlow: (txFlow: TxModalContextType['txFlow'], onClose?: () => void, shouldWarn?: boolean) => void
+  setTxFlow: (
+    txFlow: TxModalContextType['txFlow'],
+    onClose?: () => void,
+    shouldWarn?: boolean,
+    source?: JSX.Element,
+  ) => void
   setFullWidth: (fullWidth: boolean) => void
 }
 
@@ -45,12 +51,19 @@ export const TxModalProvider = ({ children }: { children: ReactNode }): ReactEle
 
   // Open a new tx flow, close the previous one if any
   const setTxFlow = useCallback(
-    (newTxFlow: TxModalContextType['txFlow'], newOnClose?: () => void, newShouldWarn?: boolean) => {
+    (
+      newTxFlow: TxModalContextType['txFlow'],
+      newOnClose?: () => void,
+      newShouldWarn?: boolean,
+      source?: JSX.Element,
+    ) => {
       setFlow((prev) => {
+        // A late wallet or Safe App response must not replace a newer dialog.
+        if (source && source !== prev) return prev
         if (prev === newTxFlow) return prev
 
         // If a new flow is triggered, close the current one
-        if (prev && newTxFlow && newTxFlow.type !== SuccessScreenFlow) {
+        if (prev && newTxFlow && newTxFlow.type !== SuccessScreenFlow && newTxFlow.type !== SignatureResult) {
           if (shouldWarn.current && !confirmClose()) {
             return prev
           }

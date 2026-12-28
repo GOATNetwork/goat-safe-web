@@ -1,3 +1,7 @@
+import { watchSubmission, readSubmission, pending } from '../receipts'
+import { sendExecution } from './sendExecution'
+import type { PreparedExecution } from '../txExecutionAdapter'
+import type { PendingApproval } from '../approval'
 import type { SafeInfo, TransactionDetails } from '@safe-global/safe-gateway-typescript-sdk'
 import type { SafeTransaction, TransactionOptions, TransactionResult } from '@safe-global/safe-core-sdk-types'
 import type { EthersError } from '@/utils/ethers-utils'
@@ -51,25 +55,29 @@ export const dispatchOnChainSigning = async (
   txId: string,
   onboard: OnboardAPI,
   chainId: SafeInfo['chainId'],
+  expectedOwner: string,
+  onSubmitted: (hash: string, pending: PendingApproval) => void,
 ) => {
-  const sdkUnchecked = await getUncheckedSafeSDK(onboard, chainId)
-  const safeTxHash = await sdkUnchecked.getTransactionHash(safeTx)
-  const eventParams = { txId }
-
+  const sdk = await getUncheckedSafeSDK(onboard, chainId)
+  const [safeTxHash, owner, address] = await Promise.all([
+    sdk.getTransactionHash(safeTx),
+    sdk.getEthAdapter().getSignerAddress(),
+    sdk.getAddress(),
+  ])
+  if (
+    owner?.toLowerCase() !== expectedOwner.toLowerCase() ||
+    txId.toLowerCase() !== `multisig_${address}_${safeTxHash}`.toLowerCase()
+  ) {
+    throw new Error('Safe transaction or account changed')
+  }
   try {
-    // With the unchecked signer, the contract call resolves once the tx
-    // has been submitted in the wallet not when it has been executed
-    await sdkUnchecked.approveTransactionHash(safeTxHash)
-    txDispatch(TxEvent.ONCHAIN_SIGNATURE_REQUESTED, eventParams)
+    const result = await sdk.approveTransactionHash(safeTxHash)
+    onSubmitted(safeTxHash, { owner, txHash: result.hash })
+    txDispatch(TxEvent.ONCHAIN_SIGNATURE_REQUESTED, { txId })
   } catch (err) {
-    txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(err) })
+    txDispatch(TxEvent.FAILED, { txId, error: asError(err) })
     throw err
   }
-
-  txDispatch(TxEvent.ONCHAIN_SIGNATURE_SUCCESS, eventParams)
-
-  // Until the on-chain signature is/has been executed, the safeTx is not
-  // signed so we don't return it
 }
 
 /**
@@ -82,43 +90,40 @@ export const dispatchTxExecution = async (
   onboard: OnboardAPI,
   chainId: SafeInfo['chainId'],
   safeAddress: string,
+  reviewed?: PreparedExecution,
 ): Promise<string> => {
-  const sdkUnchecked = await getUncheckedSafeSDK(onboard, chainId)
   const eventParams = { txId }
 
-  // Execute the tx
-  let result: TransactionResult | undefined
+  const previous = readSubmission(chainId, txId)
+  if (previous && pending(previous)) throw new Error('An execution is already awaiting verification')
+  let result: Awaited<ReturnType<typeof sendExecution>>
   try {
-    result = await sdkUnchecked.executeTransaction(safeTx, txOptions)
+    result = await sendExecution(safeTx, txOptions, onboard, { chainId, safeAddress }, reviewed)
     txDispatch(TxEvent.EXECUTING, eventParams)
   } catch (error) {
     txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(error) })
     throw error
   }
-
-  txDispatch(TxEvent.PROCESSING, { ...eventParams, txHash: result.hash })
-
-  // Asynchronously watch the tx to be mined/validated
-  result.transactionResponse
-    ?.wait()
-    .then((receipt) => {
-      if (didRevert(receipt)) {
-        txDispatch(TxEvent.REVERTED, { ...eventParams, error: new Error('Transaction reverted by EVM') })
-      } else {
-        txDispatch(TxEvent.PROCESSED, { ...eventParams, safeAddress })
-      }
-    })
-    .catch((err) => {
-      const error = err as EthersError
-
-      if (didReprice(error)) {
-        txDispatch(TxEvent.PROCESSED, { ...eventParams, safeAddress })
-      } else {
-        txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(error) })
-      }
-    })
-
-  return result.hash
+  const { hash, response, submittedBlock } = result
+  txDispatch(TxEvent.PROCESSING, { txId, txHash: hash })
+  watchSubmission(
+    {
+      txId,
+      chainId,
+      safeAddress,
+      version: reviewed?.version ?? '',
+      expected: reviewed?.hash ?? txId.split('_')[2],
+      hash,
+      sender: response.from || reviewed?.request.from || '',
+      nonce: response.nonce ?? undefined,
+      submittedBlock,
+      submittedAt: Date.now(),
+      status: 'pending',
+      draft: reviewed?.draft,
+    },
+    response,
+  )
+  return hash
 }
 
 export const dispatchBatchExecution = async (
@@ -262,8 +267,17 @@ export const dispatchSafeAppsTx = async (
   chainId: SafeInfo['chainId'],
   txId?: string,
 ): Promise<string> => {
-  const sdk = await getSafeSDKWithSigner(onboard, chainId)
-  const safeTxHash = await sdk.getTransactionHash(safeTx)
-  txDispatch(TxEvent.SAFE_APPS_REQUEST, { safeAppRequestId, safeTxHash, txId })
-  return safeTxHash
+  try {
+    const sdk = await getSafeSDKWithSigner(onboard, chainId)
+    const safeTxHash = await sdk.getTransactionHash(safeTx)
+    txDispatch(TxEvent.SAFE_APPS_REQUEST, { safeAppRequestId, safeTxHash, txId })
+    return safeTxHash
+  } catch (err) {
+    txDispatch(TxEvent.SAFE_APPS_REQUEST, {
+      safeAppRequestId,
+      error: new Error('Failed to obtain the Safe transaction hash'),
+      txId,
+    })
+    throw err
+  }
 }

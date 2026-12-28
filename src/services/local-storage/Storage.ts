@@ -41,6 +41,24 @@ class Storage {
     return null
   }
 
+  public trySetItem = <T>(
+    key: string,
+    item: T,
+  ): { ok: true } | { ok: false; error: 'QUOTA_EXCEEDED' | 'STORAGE_UNAVAILABLE' } => {
+    if (!this.storage) return { ok: false, error: 'STORAGE_UNAVAILABLE' }
+    try {
+      const name = this.getPrefixedKey(key)
+      if (item == null) this.storage.removeItem(name)
+      else this.storage.setItem(name, JSON.stringify(item))
+      return { ok: true }
+    } catch (error) {
+      return {
+        ok: false,
+        error: asError(error).name === 'QuotaExceededError' ? 'QUOTA_EXCEEDED' : 'STORAGE_UNAVAILABLE',
+      }
+    }
+  }
+
   public setItem = <T>(key: string, item: T): void => {
     const fullKey = this.getPrefixedKey(key)
     try {

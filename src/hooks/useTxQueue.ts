@@ -15,7 +15,7 @@ const useTxQueue = (): {
     return {
       data: data ?? [],
       error,
-      loading: loading || data === undefined,
+      loading: loading || (data === undefined && !error),
     }
   }, [data, loading, error])
 }

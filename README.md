@@ -25,6 +25,21 @@ Pursuant to **Section 5 of GNU GPL v3.0**, notice is hereby given that [`GOATNet
 
 ---
 
+## Batches and sharing signatures
+
+GOAT Safe added native batches and signed JSON handoffs on 2026-12-26. The feature uses the static site, browser storage, a GOAT RPC and a wallet. It requires no transaction service.
+
+1. Open **Queue → Batch transactions** or **New transaction → Batch transactions**. Add BTC transfers, ERC-20 transfers or contract calls, or choose **Import Builder JSON**. Review the preview before replacing or appending to your current draft. **Export Builder JSON** saves unsigned calls as `.batch.json`.
+2. Review the order, values, destination addresses, calldata and Safe transaction hash. One call goes directly to its recipient. Multiple calls use the Safe version’s `MultiSendCallOnly` in a single Safe transaction. The editor accepts up to 100 calls by default, up to 200 with confirmation, 128 KiB of calldata and 1 MiB per input file.
+3. After signing, download or share the `.signed.json` file. Multiple owners can sign the same starting file independently. Each opens **Queue → Import signed files**, reviews and merges the file, signs, and returns the updated file. A coordinator can import all replies together. Verify the Safe, nonce, hash and calls before signing or executing.
+4. Anyone who receives enough signatures may submit the transaction. Use a trusted channel. Deleting an exported file cannot revoke the signatures. Drafts and signatures are local to this browser and do not sync across devices.
+
+The optional integration test below requires Anvil on `PATH`. It reads contract code from GOAT, verifies deployed code hashes and executes only on a fresh loopback Anvil instance. For offline use, replace `rpc` with a local JSON file mapping deployment addresses to runtime bytecode.
+
+```bash
+GOAT_BATCH_TEST_CODE=rpc yarn jest --runInBand --watch=false --runTestsByPath src/services/tx/batch/evm.test.ts
+```
+
 ## Canonical Safe Contracts on GOAT Network Mainnet (`2345`)
 
 | Contract | Safe `v1.5.0` (Default) | Safe `v1.4.1` (Compatible) |

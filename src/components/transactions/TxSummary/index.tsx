@@ -1,3 +1,5 @@
+import TxShareLink from '../TxShareLink'
+import { useSafeTransactionFromDetails } from '@/hooks/useConvertTx'
 import { type Palette } from '@mui/material'
 import { Box, CircularProgress, Typography } from '@mui/material'
 import type { ReactElement } from 'react'
@@ -7,9 +9,10 @@ import TxInfo from '@/components/transactions/TxInfo'
 import SignTxButton from '@/components/transactions/SignTxButton'
 import ExecuteTxButton from '@/components/transactions/ExecuteTxButton'
 import css from './styles.module.css'
-import useWallet from '@/hooks/wallets/useWallet'
+import useSafeInfo from '@/hooks/useSafeInfo'
 import {
   isAwaitingExecution,
+  isExpiredProposal,
   isMultisigExecutionInfo,
   isTxQueued,
   type TransactionDetails,
@@ -46,10 +49,12 @@ type TxSummaryProps = {
 
 const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement => {
   const tx = item.transaction
-  const wallet = useWallet()
+  const { safe } = useSafeInfo()
+  const expired = isExpiredProposal(tx, safe.nonce)
   const txStatusLabel = useTransactionStatus(tx)
   const isPending = useIsPending(tx.id)
-  const isQueue = isTxQueued(tx.txStatus)
+  const isQueue = isTxQueued(tx.txStatus) && !expired
+  const safeTx = useSafeTransactionFromDetails(isQueue ? txDetails : undefined)
   const awaitingExecution = isAwaitingExecution(tx.txStatus)
   const nonce = isMultisigExecutionInfo(tx.executionInfo) ? tx.executionInfo.nonce : undefined
   const requiredConfirmations = isMultisigExecutionInfo(tx.executionInfo)
@@ -63,8 +68,6 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
 
   const isTrusted = isTrustedTx(tx)
 
-  classNames(css.gridContainer, isQueue ? css.columnTemplate : css.columnTemplateTxHistory)
-
   return (
     <Box
       data-testid="transaction-item"
@@ -77,7 +80,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         </Box>
       )}
 
-      {nonce && !isGrouped && (
+      {nonce !== undefined && !isGrouped && (
         <Box data-testid="nonce" gridArea="nonce">
           {nonce}
         </Box>
@@ -96,7 +99,11 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         gridArea="info"
         className={classNames(css.columnWrap, { [css.untrusted]: !isTrusted })}
       >
-        <TxInfo info={tx.txInfo} />
+        {txDetails.batchCalls?.length ? (
+          <Typography>Batch · {txDetails.batchCalls.length} calls</Typography>
+        ) : (
+          <TxInfo info={tx.txInfo} />
+        )}
       </Box>
 
       {displayConfirmations && (
@@ -114,7 +121,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         </Box>
       )}
 
-      {isQueue && (
+      {isQueue && !txDetails.verificationError && (
         <Box
           gridArea="actions"
           display="flex"
@@ -122,6 +129,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
           gap={1}
           className={classNames({ [css.untrusted]: !isTrusted })}
         >
+          {safeTx && !!submittedConfirmations && <TxShareLink safeTx={safeTx} />}
           {awaitingExecution ? (
             <ExecuteTxButton txSummary={item.transaction} txDetails={txDetails} compact />
           ) : (
@@ -142,7 +150,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         color={({ palette }) => getStatusColor(tx.txStatus, palette)}
         className={classNames({ [css.untrusted]: !isTrusted })}
       >
-        {isPending && <CircularProgress size={14} color="inherit" />}
+        {isPending && !expired && <CircularProgress size={14} color="inherit" />}
 
         <Typography variant="caption" fontWeight="bold" color={({ palette }) => getStatusColor(tx.txStatus, palette)}>
           {txStatusLabel}

@@ -1,5 +1,10 @@
+import { BatchDraftStorage } from '@/services/tx/batch/draft'
+import { SignatureResult } from './SignatureResult'
+import type { SignatureSubmission } from './hooks'
+import useChainId from '@/hooks/useChainId'
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
 import madProps from '@/utils/mad-props'
-import { type ReactElement, type SyntheticEvent, useContext, useState } from 'react'
+import { type ReactElement, type SyntheticEvent, useContext, useState, useRef } from 'react'
 import { CircularProgress, Box, Button, CardActions, Divider } from '@mui/material'
 
 import ErrorMessage from '@/components/tx/ErrorMessage'
@@ -18,6 +23,8 @@ export const SignForm = ({
   safeTx,
   txId,
   onSubmit,
+  beforeSubmit,
+  draft,
   disableSubmit = false,
   isOwner,
   txActions,
@@ -32,33 +39,64 @@ export const SignForm = ({
 
   // Hooks
   const { signTx } = txActions
-  const { setTxFlow } = useContext(TxModalContext)
+  const { setTxFlow, txFlow } = useContext(TxModalContext)
+  const chainId = useChainId()
   const hasSigned = useAlreadySigned(safeTx)
+
+  const submitted = useRef(false)
+  const [callbackError, setCallbackError] = useState<Error>()
 
   // On modal submit
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault()
 
-    if (!safeTx) return
+    if (!safeTx || submitDisabled) return
 
+    if (submitted.current) return
+    submitted.current = true
     setIsSubmittable(false)
     setSubmitError(undefined)
 
-    let resultTxId: string
+    let result: SignatureSubmission
     try {
-      resultTxId = await signTx(safeTx, txId)
+      await beforeSubmit?.()
+      result = draft
+        ? await signTx(safeTx, txId, undefined, {
+            draftId: draft.draftId,
+            draftDigest: draft.draftDigest,
+            revision: draft.revision,
+          })
+        : await signTx(safeTx, txId)
     } catch (_err) {
       const err = asError(_err)
       trackError(Errors._805, err)
+      submitted.current = false
       setIsSubmittable(true)
       setSubmitError(err)
       return
     }
 
     // On successful sign
-    onSubmit?.(resultTxId)
+    try {
+      if (draft && result.persisted && result.mode === 'offchain_signed') {
+        try {
+          await new BatchDraftStorage(result.txId.split('_')[1]).write(draft, [], true)
+        } catch {
+          result.draftRetained = true
+        }
+      }
+      await onSubmit?.(result.txId)
+    } catch (err) {
+      // The wallet operation already succeeded. Never retry it to deliver a callback.
+      setCallbackError(asError(err))
+      return
+    }
 
-    setTxFlow(undefined)
+    if (txFlow && chainId === GOAT_MAINNET_CHAIN_ID) {
+      setTxFlow(<SignatureResult result={result} />, undefined, false, txFlow)
+    } else {
+      setTxFlow(undefined, undefined, false, txFlow)
+    }
   }
 
   const cannotPropose = !isOwner
@@ -66,6 +104,11 @@ export const SignForm = ({
 
   return (
     <form onSubmit={handleSubmit}>
+      {callbackError && (
+        <ErrorMessage error={callbackError}>
+          Wallet request submitted. Could not notify the app. Check the queue before retrying.
+        </ErrorMessage>
+      )}
       {hasSigned && <ErrorMessage level="warning">You have already signed this transaction.</ErrorMessage>}
 
       {cannotPropose ? (
@@ -100,7 +143,7 @@ export const SignForm = ({
                 disabled={!isOk || submitDisabled}
                 sx={{ minWidth: '82px' }}
               >
-                {!isSubmittable ? <CircularProgress size={20} /> : 'Sign'}
+                {!isSubmittable && !callbackError ? <CircularProgress size={20} /> : 'Sign'}
               </Button>
             )}
           </CheckWallet>

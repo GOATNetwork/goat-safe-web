@@ -1,3 +1,5 @@
+import type { Call } from '@/services/tx/batch/calls'
+import type { SignatureIssue } from '@/services/tx/txExecutionAdapter'
 import type {
   AddressEx,
   Cancellation,
@@ -120,6 +122,11 @@ export const isTransactionListItem = (value: TransactionListItem | undefined): v
 
 export type TransactionDetails = Omit<OldTransactionDetails, 'detailedExecutionInfo'> & {
   detailedExecutionInfo: MultisigExecutionDetails
+  contractSignatures?: Record<string, boolean>
+  verificationError?: string
+  batchCalls?: Call[]
+  isMessageTx?: boolean
+  signatureIssues?: SignatureIssue[]
 }
 
 export type DetailedTransaction = Transaction & {
@@ -134,12 +141,16 @@ export const isDetailedTransactionListItem = (value: TransactionListItem | undef
 export const isMultisigExecutionInfo = (value?: ExecutionInfo): value is MultisigExecutionInfo =>
   value?.type === DetailedExecutionInfoType.MULTISIG
 
+// A consumed nonce makes the proposal read-only. It cannot tell us which transaction executed.
+export const isExpiredProposal = (tx: TransactionSummary, safeNonce: number): boolean =>
+  isTxQueued(tx.txStatus) && isMultisigExecutionInfo(tx.executionInfo) && tx.executionInfo.nonce < safeNonce
+
 export const isModuleExecutionInfo = (value?: ExecutionInfo): value is ModuleExecutionInfo =>
   value?.type === DetailedExecutionInfoType.MODULE
 
 export const isSignableBy = (txSummary: TransactionSummary, walletAddress: string): boolean => {
   const executionInfo = isMultisigExecutionInfo(txSummary.executionInfo) ? txSummary.executionInfo : undefined
-  return !!executionInfo?.missingSigners?.some((address) => address.value === walletAddress)
+  return !!executionInfo?.missingSigners?.some((address) => address.value.toLowerCase() === walletAddress.toLowerCase())
 }
 
 export const isConfirmableBy = (txSummary: TransactionSummary, walletAddress: string): boolean => {

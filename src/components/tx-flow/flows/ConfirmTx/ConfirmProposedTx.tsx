@@ -10,7 +10,7 @@ import {
   type TransactionDetails,
 } from '@/utils/transaction-guards'
 import { Typography } from '@mui/material'
-import { createExistingTx } from '@/services/tx/tx-sender'
+import { useSafeTransactionFromDetails } from '@/hooks/useConvertTx'
 import { SafeTxContext } from '../../SafeTxProvider'
 
 type ConfirmProposedTxProps = {
@@ -24,7 +24,8 @@ const SIGN_EXECUTE_TEXT = 'Sign or immediately execute this transaction.'
 
 const ConfirmProposedTx = ({ txSummary, txDetails }: ConfirmProposedTxProps): ReactElement => {
   const wallet = useWallet()
-  const { safe, safeAddress } = useSafeInfo()
+  const { safe } = useSafeInfo()
+  const stored = useSafeTransactionFromDetails(txDetails)
   const { setSafeTx, setSafeTxError, setNonce } = useContext(SafeTxContext)
 
   const txId = txSummary.id
@@ -33,12 +34,15 @@ const ConfirmProposedTx = ({ txSummary, txDetails }: ConfirmProposedTxProps): Re
   const canSign = isSignableBy(txSummary, wallet?.address || '')
 
   useEffect(() => {
-    txNonce && setNonce(txNonce)
+    if (txNonce !== undefined) setNonce(txNonce)
   }, [setNonce, txNonce])
 
   useEffect(() => {
-    createExistingTx(safeAddress, txDetails).then(setSafeTx).catch(setSafeTxError)
-  }, [safeAddress, txDetails, setSafeTx, setSafeTxError])
+    setSafeTx(stored)
+    setSafeTxError(
+      stored ? undefined : new Error('This transaction is missing from the queue. Import the signed file again.'),
+    )
+  }, [stored, setSafeTx, setSafeTxError])
 
   const text = canSign ? (canExecute ? SIGN_EXECUTE_TEXT : SIGN_TEXT) : EXECUTE_TEXT
 

@@ -9,12 +9,12 @@ import { BigNumber } from 'ethers'
 const Approvals = ({ approvalInfos }: { approvalInfos: ApprovalInfo[] }) => {
   return (
     <List className={css.approvalsList}>
-      {approvalInfos.map((tx) => {
+      {approvalInfos.map((tx, idx) => {
         if (!tx.tokenInfo) return <></>
 
         return (
           <ListItem
-            key={tx.tokenAddress + tx.spender}
+            key={tx.callId ?? idx}
             className={BigNumber.from(0).eq(tx.amount) ? css.zeroValueApproval : undefined}
             disablePadding
             data-testid="approval-item"

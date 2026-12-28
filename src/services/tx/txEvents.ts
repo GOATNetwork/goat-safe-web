@@ -42,7 +42,7 @@ interface TxEvents {
   [TxEvent.RELAYING]: Id & { taskId: string }
   [TxEvent.FAILED]: Id & { error: Error }
   [TxEvent.SUCCESS]: Id & TxHistoryItem
-  [TxEvent.SAFE_APPS_REQUEST]: { safeAppRequestId: RequestId; safeTxHash: string; txId?: string }
+  [TxEvent.SAFE_APPS_REQUEST]: { safeAppRequestId: RequestId; safeTxHash?: string; txId?: string; error?: Error }
   [TxEvent.BATCH_ADD]: Id
 }
 

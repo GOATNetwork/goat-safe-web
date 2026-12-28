@@ -1,6 +1,8 @@
 import { SentryErrorBoundary } from '@/services/sentry' // needs to be imported first
-import type { ReactNode } from 'react'
-import { type ReactElement } from 'react'
+import { FileHandoffProvider } from '@/components/transactions/FileHandoff'
+import { useOnChainApprovals } from '@/hooks/useOnChainApprovals'
+import { useEffect, type ReactNode, type ReactElement } from 'react'
+import { registerSafeWorker } from '@/services/tx/smartLinkCache'
 import { type AppProps } from 'next/app'
 import Head from 'next/head'
 import CssBaseline from '@mui/material/CssBaseline'
@@ -32,10 +34,12 @@ import WalletProvider from '@/components/common/WalletProvider'
 import WalletConnectProvider from '@/components/common/WalletConnectProvider'
 import WalletConnectTransactionHandler from '@/components/common/WalletConnectTransactionHandler'
 import { ConfirmationDialogProvider } from '@/components/common/ConfirmationDialog'
-import { useMagicLink } from '@/hooks/useMagicLink'
 import { useMagicNetwork } from '@/hooks/useMagicNetwork'
 
 const InitApp = (): null => {
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') void registerSafeWorker()
+  }, [])
   useAdjustUrl()
   useInitSession()
   useLoadableStores()
@@ -45,8 +49,8 @@ const InitApp = (): null => {
   useTxNotifications()
   useSafeNotifications()
   useTxPendingStatuses()
+  useOnChainApprovals()
   useSafeMessagePendingStatuses()
-  useMagicLink()
   useMagicNetwork()
 
   return null
@@ -68,7 +72,7 @@ export const AppProviders = ({ children }: { children: ReactNode | ReactNode[] }
               <WalletConnectProvider>
                 <ConfirmationDialogProvider>
                   <TxModalProvider>
-                    {children}
+                    <FileHandoffProvider>{children}</FileHandoffProvider>
                     <WalletConnectTransactionHandler />
                   </TxModalProvider>
                 </ConfirmationDialogProvider>

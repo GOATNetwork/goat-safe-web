@@ -20,7 +20,12 @@ import { TransactionStatus } from '@safe-global/safe-gateway-typescript-sdk'
 
 import useWallet from '@/hooks/wallets/useWallet'
 import useIsPending from '@/hooks/useIsPending'
-import { isCancellationTxInfo, isExecutable, isMultisigDetailedExecutionInfo } from '@/utils/transaction-guards'
+import {
+  isCancellationTxInfo,
+  isExecutable,
+  isExpiredProposal,
+  isMultisigDetailedExecutionInfo,
+} from '@/utils/transaction-guards'
 import EthHashInfo from '@/components/common/EthHashInfo'
 
 import css from './styles.module.css'
@@ -125,6 +130,7 @@ export const TxSigners = ({ txDetails, txSummary }: TxSignersProps): ReactElemen
   }
 
   const { confirmations, confirmationsRequired, executor } = detailedExecutionInfo
+  const expired = isExpiredProposal(txSummary, safe.nonce)
 
   // TODO: Refactor to use `isConfirmableBy`
   const confirmationsCount = confirmations.length
@@ -200,7 +206,7 @@ export const TxSigners = ({ txDetails, txSummary }: TxSignersProps): ReactElemen
             {isExecuted ? <Check /> : <MissingConfirmation />}
           </StyledListItemIcon>
           <ListItemText data-testid="tx-action-status" primaryTypographyProps={{ fontWeight: 700 }}>
-            {isExecuted ? 'Executed' : isPending ? txStatus : 'Can be executed'}
+            {isExecuted ? 'Executed' : expired ? 'Nonce used' : isPending ? txStatus : 'Can be executed'}
           </ListItemText>
         </ListItem>
       </List>
@@ -215,6 +221,7 @@ export const TxSigners = ({ txDetails, txSummary }: TxSignersProps): ReactElemen
           />
         </Box>
       ) : (
+        !expired &&
         !isConfirmed && (
           <Box className={css.listFooter}>
             <Typography sx={({ palette }) => ({ color: palette.border.main })}>

@@ -1,99 +1,46 @@
-import { useEffect, useMemo } from 'react'
-import type { BigNumber } from 'ethers'
-import type Safe from '@safe-global/protocol-kit'
-import { encodeSignatures } from '@/services/tx/encodeSignatures'
-import type { SafeTransaction } from '@safe-global/safe-core-sdk-types'
-import { OperationType } from '@safe-global/safe-core-sdk-types'
-import useAsync from '@/hooks/useAsync'
-import useChainId from '@/hooks/useChainId'
-import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import chains from '@/config/chains'
-import useSafeAddress from './useSafeAddress'
-import useWallet from './wallets/useWallet'
 import { useSafeSDK } from './coreSDK/safeCoreSDK'
-import useIsSafeOwner from './useIsSafeOwner'
-import { Errors, logError } from '@/services/exceptions'
+import useWallet from './wallets/useWallet'
+import { useWeb3ReadOnly } from './wallets/web3'
+import useSafeInfo from './useSafeInfo'
+import useAsync from './useAsync'
+import chains from '@/config/chains'
+import { prepareExecution } from '@/services/tx/txExecutionAdapter'
+import type { SafeTransaction } from '@safe-global/safe-core-sdk-types'
 
-const getEncodedSafeTx = (safeSDK: Safe, safeTx: SafeTransaction, from?: string): string | undefined => {
-  const EXEC_TX_METHOD = 'execTransaction'
-
-  return safeSDK
-    .getContractManager()
-    .safeContract?.encode(EXEC_TX_METHOD, [
-      safeTx.data.to,
-      safeTx.data.value,
-      safeTx.data.data,
-      safeTx.data.operation,
-      safeTx.data.safeTxGas,
-      safeTx.data.baseGas,
-      safeTx.data.gasPrice,
-      safeTx.data.gasToken,
-      safeTx.data.refundReceiver,
-      encodeSignatures(safeTx, from),
-    ])
-}
-
-const incrementByPercentage = (value: BigNumber, percentage: number): BigNumber => {
-  return value.mul(100 + percentage).div(100)
-}
-
-const useGasLimit = (
-  safeTx?: SafeTransaction,
-): {
-  gasLimit?: BigNumber
-  gasLimitError?: Error
-  gasLimitLoading: boolean
-} => {
-  const safeSDK = useSafeSDK()
-  const web3ReadOnly = useWeb3ReadOnly()
-  const safeAddress = useSafeAddress()
-  const wallet = useWallet()
-  const walletAddress = wallet?.address
-  const isOwner = useIsSafeOwner()
-  const currentChainId = useChainId()
-  const hasSafeTxGas = !!safeTx?.data?.safeTxGas
-
-  const encodedSafeTx = useMemo<string | undefined>(() => {
-    if (!safeTx || !safeSDK || !walletAddress) {
-      return ''
+const useGasLimit = (safeTx?: SafeTransaction) => {
+  const { safeAddress, safe } = useSafeInfo()
+  const { chainId, nonce, threshold } = safe
+  const ownerKey = safe.owners
+    .map(({ value }) => value.toLowerCase())
+    .sort()
+    .join()
+  const walletAddress = useWallet()?.address
+  const provider = useWeb3ReadOnly()
+  const sdk = useSafeSDK()
+  const [result, gasLimitError, gasLimitLoading] = useAsync(async () => {
+    if (!provider || !safeTx || !walletAddress || !safeAddress || !sdk) return
+    const execution = await prepareExecution(provider, { chainId, safeAddress }, safeTx, walletAddress)
+    if (
+      safeTx.data.nonce !== nonce ||
+      execution.signers.length !== threshold ||
+      execution.signers.some((signer) => !ownerKey.split(',').includes(signer))
+    ) {
+      throw new Error('Safe state changed. Refresh before executing.')
     }
-    return getEncodedSafeTx(safeSDK, safeTx, isOwner ? walletAddress : undefined)
-  }, [safeSDK, safeTx, walletAddress, isOwner])
+    const estimate = await provider.estimateGas(execution.request)
+    const gasLimit = chainId === chains.gno && safeTx.data.safeTxGas !== '0' ? estimate.mul(130).div(100) : estimate
+    return { gasLimit, execution, source: safeTx }
+  }, [safeTx, provider, walletAddress, safeAddress, chainId, nonce, threshold, ownerKey, sdk])
 
-  const operationType = useMemo<number>(
-    () => (safeTx?.data.operation == OperationType.DelegateCall ? 1 : 0),
-    [safeTx?.data.operation],
-  )
-
-  const [gasLimit, gasLimitError, gasLimitLoading] = useAsync<BigNumber>(() => {
-    if (!safeAddress || !walletAddress || !encodedSafeTx || !web3ReadOnly) return
-
-    return web3ReadOnly
-      .estimateGas({
-        to: safeAddress,
-        from: walletAddress,
-        data: encodedSafeTx,
-        type: operationType,
-      })
-      .then((gasLimit) => {
-        // Due to a bug in Nethermind estimation, we need to increment the gasLimit by 30%
-        // when the safeTxGas is defined and not 0. Currently Nethermind is used only for Gnosis Chain.
-        if (currentChainId === chains.gno && hasSafeTxGas) {
-          const incrementPercentage = 30 // value defined in %, ex. 30%
-          return incrementByPercentage(gasLimit, incrementPercentage)
-        }
-
-        return gasLimit
-      })
-  }, [currentChainId, safeAddress, hasSafeTxGas, walletAddress, encodedSafeTx, web3ReadOnly, operationType])
-
-  useEffect(() => {
-    if (gasLimitError) {
-      logError(Errors._612, gasLimitError.message)
-    }
-  }, [gasLimitError])
-
-  return { gasLimit, gasLimitError, gasLimitLoading }
+  const current =
+    result?.source === safeTx &&
+    result?.execution.request.from.toLowerCase() === walletAddress?.toLowerCase() &&
+    result?.execution.request.to.toLowerCase() === safeAddress.toLowerCase()
+  return {
+    gasLimit: current ? result?.gasLimit : undefined,
+    execution: current ? result?.execution : undefined,
+    gasLimitError,
+    gasLimitLoading,
+  }
 }
-
 export default useGasLimit

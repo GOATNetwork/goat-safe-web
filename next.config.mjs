@@ -1,11 +1,20 @@
 import path from 'path'
 import withBundleAnalyzer from '@next/bundle-analyzer'
-import withPWAInit from '@ducanh2912/next-pwa'
+import withPWAInit, { runtimeCaching } from '@ducanh2912/next-pwa'
 
 const withPWA = withPWAInit({
   dest: 'public',
+  register: false, // Registered in _app with a fallback for restricted WebViews.
   workboxOptions: {
     mode: 'production',
+    runtimeCaching: [
+      {
+        urlPattern: ({ url }) => url.searchParams.has('tx'),
+        handler: 'NetworkOnly',
+        options: { fetchOptions: { cache: 'no-store' } },
+      },
+      ...runtimeCaching,
+    ],
   },
   reloadOnOnline: false,
   /* Do not precache anything */

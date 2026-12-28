@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import { useCallback, useEffect } from 'react'
 import { CircularProgress, Typography } from '@mui/material'
@@ -47,9 +47,9 @@ import { TxModalContext } from '@/components/tx-flow'
 import { SafeAppsTxFlow, SignMessageFlow, SignMessageOnChainFlow } from '@/components/tx-flow/flows'
 import useBalances from '@/hooks/useBalances'
 import { selectAddedTxs } from '@/store/addedTxsSlice'
-import { selectTxHistory } from '@/store/txHistorySlice'
-import { extractTxDetails } from '@/services/tx/extractTxInfo'
-import { enrichTransactionDetailsFromHistory, partiallyDecodedTransaction } from '@/utils/transactions'
+import { findHistoryItem, selectTxHistory } from '@/store/txHistorySlice'
+import { resolveTransaction } from '@/services/tx/resolveTransaction'
+import { buildMultisigTxId } from '@/utils/tx-id'
 
 type AppFrameProps = {
   appUrl: string
@@ -63,7 +63,7 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
   const [settings, setSettings] = useState<SafeSettings>({
     offChainSigning: true,
   })
-  const [currentRequestId, setCurrentRequestId] = useState<RequestId | undefined>()
+  const pendingRequest = useRef<RequestId>()
   const safeMessages = useAppSelector(selectSafeMessages)
   const { safe, safeLoaded, safeAddress } = useSafeInfo()
   const { balances } = useBalances()
@@ -95,35 +95,30 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
         throw new Error('Safe is not loaded yet')
       }
 
-      const localTx = addedTxs?.[safeTxHash]
-      const executedTx = Object.values(txHistory || {}).find((tx) => tx.safeTxHash === safeTxHash)
-
-      if (localTx) {
-        const details = await extractTxDetails(safeAddress, localTx, safe)
-
-        if (executedTx) {
-          enrichTransactionDetailsFromHistory(details, executedTx)
-        }
-
-        return details
-      }
-
-      if (executedTx) {
-        return partiallyDecodedTransaction(executedTx, safeAddress).details
-      }
+      const key = safeTxHash.toLowerCase()
+      const executedTx = findHistoryItem(txHistory, buildMultisigTxId(safeAddress, key))
+      const entry = await resolveTransaction(safeAddress, safe, key, addedTxs?.[key], executedTx)
+      if (entry) return entry.details
 
       throw new Error('Transaction not found locally')
     },
     [addedTxs, safe, safeAddress, txHistory],
   )
 
-  const onTxFlowClose = () => {
-    setCurrentRequestId((prevId) => {
-      if (prevId) {
-        communicator?.send(CommunicatorMessages.REJECT_TRANSACTION_MESSAGE, prevId, true)
-      }
-      return undefined
-    })
+  const beginRequest = (id: RequestId) => {
+    if (pendingRequest.current === id) return false
+    if (pendingRequest.current !== undefined) {
+      communicator?.send('Another Safe App request is pending', id, true)
+      return false
+    }
+    pendingRequest.current = id
+    return true
+  }
+
+  const onTxFlowClose = (id: RequestId) => () => {
+    if (pendingRequest.current !== id) return
+    pendingRequest.current = undefined
+    communicator?.send(CommunicatorMessages.REJECT_TRANSACTION_MESSAGE, id, true)
   }
 
   const communicator = useAppCommunicator(iframeRef, safeAppFromManifest, chain, {
@@ -135,8 +130,8 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
         params: params,
       }
 
-      setCurrentRequestId(requestId)
-      setTxFlow(<SafeAppsTxFlow data={data} />, onTxFlowClose)
+      if (!beginRequest(requestId)) return
+      setTxFlow(<SafeAppsTxFlow data={data} />, onTxFlowClose(requestId))
     },
     onSignMessage: (
       message: string | EIP712TypedData,
@@ -147,7 +142,7 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
       const isOffChainSigningSupported = isOffchainEIP1271Supported(safe, chain, sdkVersion)
       const signOffChain = isOffChainSigningSupported && !onChainSigning && !!settings.offChainSigning
 
-      setCurrentRequestId(requestId)
+      if (!beginRequest(requestId)) return
 
       if (signOffChain) {
         setTxFlow(
@@ -157,7 +152,7 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
             message={message}
             requestId={requestId}
           />,
-          onTxFlowClose,
+          onTxFlowClose(requestId),
         )
       } else {
         setTxFlow(
@@ -169,6 +164,7 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
               method,
             }}
           />,
+          onTxFlowClose(requestId),
         )
       }
     },
@@ -266,24 +262,27 @@ const AppFrame = ({ appUrl, allowedFeaturesList, safeAppFromManifest }: AppFrame
   }, [appUrl, iframeRef, setAppIsLoading])
 
   useEffect(() => {
-    const unsubscribe = txSubscribe(TxEvent.SAFE_APPS_REQUEST, async ({ safeAppRequestId, safeTxHash }) => {
-      if (safeAppRequestId && currentRequestId === safeAppRequestId) {
-        communicator?.send({ safeTxHash }, safeAppRequestId)
+    const unsubscribe = txSubscribe(TxEvent.SAFE_APPS_REQUEST, ({ safeAppRequestId, safeTxHash, error }) => {
+      if (pendingRequest.current === safeAppRequestId) {
+        pendingRequest.current = undefined
+        if (error) communicator?.send(error.message, safeAppRequestId, true)
+        else communicator?.send({ safeTxHash }, safeAppRequestId)
       }
     })
 
     return unsubscribe
-  }, [chainId, communicator, currentRequestId])
+  }, [chainId, communicator])
 
   useEffect(() => {
     const unsubscribe = safeMsgSubscribe(SafeMsgEvent.SIGNATURE_PREPARED, ({ messageHash, requestId, signature }) => {
-      if (requestId && currentRequestId === requestId) {
+      if (requestId !== undefined && pendingRequest.current === requestId) {
+        pendingRequest.current = undefined
         communicator?.send({ messageHash, signature }, requestId)
       }
     })
 
     return unsubscribe
-  }, [communicator, currentRequestId])
+  }, [communicator])
 
   if (!safeLoaded) {
     return <div />

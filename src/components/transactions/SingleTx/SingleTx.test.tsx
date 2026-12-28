@@ -11,9 +11,13 @@ import type { TransactionDetails } from '@/utils/transaction-guards'
 
 const SAFE_ADDRESS = '0x87a57cBf742CC1Fc702D0E9BF595b1E056693e2f'
 
+// Match useChainId's Next.js route params to the Safe in the page router.
+jest.mock('next/navigation', () => ({ useParams: () => ({ safe: `gor:${SAFE_ADDRESS}` }) }))
+
 // Minimum mock to render <SingleTx />
 const txDetails = {
-  txId: 'multisig_0x87a57cBf742CC1Fc702D0E9BF595b1E056693e2f_0x236da79434c398bf98b204e6f3d93d',
+  // Stored transaction IDs are lowercase, links can contain a checksummed address.
+  txId: 'multisig_0x87a57cbf742cc1fc702d0e9bf595b1e056693e2f_0x236da79434c398bf98b204e6f3d93d',
   safeAddress: SAFE_ADDRESS,
   txInfo: {
     type: 'Custom',
@@ -35,22 +39,20 @@ jest.mock('next/router', () => ({
   },
 }))
 
-jest
-  .spyOn(addedTxsSlice, 'selectAddedTx')
-  .mockImplementation((state: any, chainId: string, safeAddress: string, txKey: string) => {
-    return new EthSafeTransaction({
-      data: '0x',
-      baseGas: '21000',
-      gasPrice: '10000000000',
-      safeTxGas: '11000',
-      gasToken: '0x0000000000000000000000000000000000000000',
-      nonce: 0,
-      refundReceiver: '0x1234567890123456789012345678901234567890',
-      value: '1000000000000000000',
-      to: '0x1234567890123456789012345678901234567890',
-      operation: OperationType.Call,
-    }) as unknown as EternalSafeTransaction
-  })
+jest.spyOn(addedTxsSlice, 'selectAddedTx').mockReturnValue(
+  new EthSafeTransaction({
+    data: '0x',
+    baseGas: '21000',
+    gasPrice: '10000000000',
+    safeTxGas: '11000',
+    gasToken: '0x0000000000000000000000000000000000000000',
+    nonce: 0,
+    refundReceiver: '0x1234567890123456789012345678901234567890',
+    value: '1000000000000000000',
+    to: '0x1234567890123456789012345678901234567890',
+    operation: OperationType.Call,
+  }) as unknown as EternalSafeTransaction,
+)
 
 jest
   .spyOn(extractTxInfo, 'extractTxDetails')
@@ -58,7 +60,7 @@ jest
     return Promise.resolve(txDetails)
   })
 
-jest.spyOn(useSafeInfo, 'default').mockImplementation(() => ({
+jest.spyOn(useSafeInfo, 'default').mockReturnValue({
   safeAddress: SAFE_ADDRESS,
   safe: {
     chainId: '5',
@@ -66,7 +68,7 @@ jest.spyOn(useSafeInfo, 'default').mockImplementation(() => ({
   safeError: undefined,
   safeLoading: false,
   safeLoaded: true,
-}))
+})
 
 describe('SingleTx', () => {
   it('renders <SingleTx />', async () => {

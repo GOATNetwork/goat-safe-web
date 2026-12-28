@@ -340,11 +340,12 @@ describe('SignOrExecute hooks', () => {
       const id = await signTx(createSafeTx())
       expect(signSpy).toHaveBeenCalled()
       expect(onchainSignSpy).not.toHaveBeenCalled()
-      expect(id).toBe('multisig_0x0000000000000000000000000000000000000000_0x123')
+      expect(id.mode).toBe('offchain_signed')
+      expect(id.txId).toBe('multisig_0x0000000000000000000000000000000000000000_0x123')
 
       const id2 = await signTx(createSafeTx(), '456')
       expect(signSpy).toHaveBeenCalled()
-      expect(id2).toBe('multisig_0x0000000000000000000000000000000000000000_0x123')
+      expect(id2.txId).toBe('multisig_0x0000000000000000000000000000000000000000_0x123')
     })
 
     it('should sign a tx on-chain', async () => {
@@ -372,7 +373,8 @@ describe('SignOrExecute hooks', () => {
 
       const id = await signTx(createSafeTx(), '456')
       expect(signSpy).toHaveBeenCalled()
-      expect(id).toBe('456')
+      expect(id.mode).toBe('onchain_approve_pending')
+      expect(id.txId).toBe('456')
     })
 
     it('should execute a tx without a txId (immediate execution)', async () => {

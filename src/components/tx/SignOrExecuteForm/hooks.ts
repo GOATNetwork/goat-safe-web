@@ -1,3 +1,8 @@
+import type { DraftVersion } from '@/services/tx/batch/draft'
+import type { PreparedExecution } from '@/services/tx/txExecutionAdapter'
+import { useAppDispatch } from '@/store'
+import local from '@/services/local-storage/local'
+import { updateApproval, type AddedTxsState } from '@/store/addedTxsSlice'
 import { useMemo } from 'react'
 import { type TransactionOptions, type SafeTransaction } from '@safe-global/safe-core-sdk-types'
 import { sameString } from '@safe-global/protocol-kit/dist/src/utils'
@@ -19,13 +24,26 @@ import { useSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import useTxQueue from '@/hooks/useTxQueue'
 import { buildMultisigTxId } from '@/utils/tx-id'
 
+export type SignatureSubmission = {
+  mode: 'offchain_signed' | 'onchain_approve_pending'
+  owner: string
+  txId: string
+  persisted: boolean
+  draftRetained?: boolean
+}
+
 type TxActions = {
-  signTx: (safeTx?: SafeTransaction, txId?: string, origin?: string) => Promise<string>
+  signTx: (
+    safeTx?: SafeTransaction,
+    txId?: string,
+    origin?: string,
+    draft?: DraftVersion,
+  ) => Promise<SignatureSubmission>
   executeTx: (
     txOptions: TransactionOptions,
     safeTx?: SafeTransaction,
     txId?: string,
-    origin?: string,
+    reviewed?: PreparedExecution,
   ) => Promise<string>
 }
 
@@ -44,6 +62,7 @@ export const useTxActions = (): TxActions => {
   const onboard = useOnboard()
   const wallet = useWallet()
   const addOrUpdateTx = useAddOrUpdateTx()
+  const dispatch = useAppDispatch()
 
   return useMemo<TxActions>(() => {
     const safeAddress = safe.address.value
@@ -71,28 +90,46 @@ export const useTxActions = (): TxActions => {
       return await extractTxDetails(safeAddress, safeTx, safe, proposedTxId)
     }
 
-    const signTx: TxActions['signTx'] = async (safeTx, txId) => {
+    const signTx: TxActions['signTx'] = async (safeTx, txId, _origin, draft) => {
       assertTx(safeTx)
       assertWallet(wallet)
       assertOnboard(onboard)
 
+      const owner = wallet.address.toLowerCase()
+      const saved = (id: string) =>
+        local.getItem<AddedTxsState>('addedTxs')?.[chainId]?.[safeAddress]?.[id.split('_')[2]]
       // Smart contract wallets must sign via an on-chain tx
       if (await isSmartContractWallet(wallet.chainId, wallet.address)) {
-        // If the first signature is a smart contract wallet, we have to propose w/o signatures
-        // Otherwise the backend won't pick up the tx
-        // The signature will be added once the on-chain signature is indexed
         const id = txId || (await proposeTx(wallet.address, safeTx, txId)).txId
-        await dispatchOnChainSigning(safeTx, id, onboard, chainId)
-        return id
+        if (saved(id)?.approvals?.[owner]?.status === 'pending')
+          throw new Error('An approval is already pending for this owner')
+        let submittedHash: string | undefined
+        await dispatchOnChainSigning(safeTx, id, onboard, chainId, owner, (txKey, approval) => {
+          submittedHash = approval.txHash
+          dispatch(
+            updateApproval({
+              chainId,
+              safeAddress,
+              txKey,
+              approval: draft ? { ...approval, draft } : approval,
+              status: 'pending',
+              submitted: true,
+            }),
+          )
+        })
+        const persisted = !!submittedHash && saved(id)?.approvals?.[owner]?.txHash === submittedHash
+        return { mode: 'onchain_approve_pending', txId: id, owner, persisted }
       }
 
       // Otherwise, sign off-chain
       const signedTx = await dispatchTxSigning(safeTx, version, onboard, chainId, txId)
       const tx = await proposeTx(wallet.address, signedTx, txId)
-      return tx.txId
+      const signature = signedTx.signatures.get(owner)
+      const persisted = !!signature && saved(tx.txId)?.signatures?.[owner] === signature.data
+      return { mode: 'offchain_signed', txId: tx.txId, owner, persisted }
     }
 
-    const executeTx: TxActions['executeTx'] = async (txOptions, safeTx, txId) => {
+    const executeTx: TxActions['executeTx'] = async (txOptions, safeTx, txId, reviewed) => {
       assertTx(safeTx)
       assertWallet(wallet)
       assertOnboard(onboard)
@@ -106,13 +143,13 @@ export const useTxActions = (): TxActions => {
       }
 
       // Execute the tx via connected wallet
-      await dispatchTxExecution(safeTx, txOptions, txId, onboard, chainId, safeAddress)
+      await dispatchTxExecution(safeTx, txOptions, txId, onboard, chainId, safeAddress, reviewed)
 
       return txId
     }
 
     return { signTx, executeTx }
-  }, [safe, onboard, wallet, addOrUpdateTx])
+  }, [safe, onboard, wallet, addOrUpdateTx, dispatch])
 }
 
 export const useValidateNonce = (safeTx: SafeTransaction | undefined): boolean => {
