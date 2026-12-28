@@ -1,6 +1,8 @@
 import { SignedFileDialog, SignedFiles } from '@/components/transactions/SignedFiles'
 import ErrorMessage from '@/components/tx/ErrorMessage'
 import { useRouter } from 'next/router'
+import useChainId from '@/hooks/useChainId'
+import useSafeAddress from '@/hooks/useSafeAddress'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import type { Label } from '@safe-global/safe-gateway-typescript-sdk'
 import { LabelValue } from '@safe-global/safe-gateway-typescript-sdk'
@@ -19,6 +21,7 @@ import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import { prepareSignedFile } from '@/services/tx/signedFiles'
 import useAsync from '@/hooks/useAsync'
 import { selectTxFromHistory, selectTxHistory } from '@/store/txHistorySlice'
+import { sameAddress } from '@/utils/addresses'
 import { buildMultisigTxId, normalizeTxId } from '@/utils/tx-id'
 
 const SingleTxGrid = ({ tx }: { tx: DetailedTransaction }): ReactElement => {
@@ -63,7 +66,7 @@ const TransactionLookup = ({ transactionKey }: { transactionKey?: string }) => {
   )
 }
 
-const SingleTx = () => {
+const LoadedSingleTx = ({ safe, safeAddress }: Pick<ReturnType<typeof useSafeInfo>, 'safe' | 'safeAddress'>) => {
   const router = useRouter()
   const { id } = router.query
   const rawId = Array.isArray(id) ? id[0] : id
@@ -72,7 +75,6 @@ const SingleTx = () => {
   const encoded = router.query.tx
   const provider = useWeb3ReadOnly()
 
-  const { safe, safeAddress, safeLoaded } = useSafeInfo()
   const transaction = useAppSelector((state) => selectAddedTx(state, safe.chainId, safeAddress, transactionKey ?? ''))
   const executedTx = useAppSelector((state) => selectTxFromHistory(state, transactionId))
   const validId = !!transactionKey && transactionId === buildMultisigTxId(safeAddress, transactionKey)
@@ -138,7 +140,7 @@ const SingleTx = () => {
     return <TransactionSkeleton />
   }
 
-  if (safeLoaded && transactionId && !validId) {
+  if (transactionId && !validId) {
     return <ErrorMessage>This transaction ID does not match the selected Safe.</ErrorMessage>
   }
 
@@ -150,12 +152,24 @@ const SingleTx = () => {
     return <SingleTxGrid tx={entry} />
   }
 
-  if (router.isReady && safeLoaded && !transaction && !executedTx) {
+  if (router.isReady && !transaction && !executedTx) {
     return <TransactionLookup key={`${safe.chainId}:${safeAddress}:${transactionId}`} transactionKey={transactionKey} />
   }
 
   // Loading skeleton
   return <TransactionSkeleton />
+}
+
+const SingleTx = () => {
+  const address = useSafeAddress()
+  const chainId = useChainId()
+  const { safe, safeAddress, safeLoaded } = useSafeInfo()
+
+  // The router can switch before Redux. Never resolve an ID or Smart Link with the previous Safe.
+  if (!safeLoaded || (address && (!sameAddress(address, safeAddress) || chainId !== safe.chainId))) {
+    return <TransactionSkeleton />
+  }
+  return <LoadedSingleTx key={`${safe.chainId}:${safeAddress}`} safe={safe} safeAddress={safeAddress} />
 }
 
 export default SingleTx

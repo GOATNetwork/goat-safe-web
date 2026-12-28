@@ -75,8 +75,8 @@ export const getSafeSDKAndImplementation = async (
     throw new Error(`Nothing set on storage slot 0 in ${safeAddress}.`)
   }
 
-  let implementationAddress = bytes32ToAddress(implementation)
-  let sdk = await initSafeSDK({
+  const implementationAddress = bytes32ToAddress(implementation)
+  const sdk = await initSafeSDK({
     provider: web3,
     chainId,
     address: safeAddress,
@@ -88,6 +88,11 @@ export const getSafeSDKAndImplementation = async (
   return [sdk, implementationAddress]
 }
 
+const clearSafeSDK = () => {
+  setSafeSDK(undefined)
+  setSafeImplementation(undefined)
+}
+
 export const useInitSafeCoreSDK = () => {
   const dispatch = useAppDispatch()
   const web3ReadOnly = useMultiWeb3ReadOnly()
@@ -97,39 +102,26 @@ export const useInitSafeCoreSDK = () => {
   const multisendAddress = currentChain?.multisendAddress
   const multisendCallOnlyAddress = currentChain?.multisendCallOnlyAddress
 
+  // Drop the previous Safe on navigation, but keep it during a same-Safe provider refresh.
+  useEffect(() => clearSafeSDK, [address, chainId])
+
   useEffect(() => {
     if (!web3ReadOnly || !address || !chainId) {
-      // If we don't reset the SDK, a previous Safe could remain in the store
-      setSafeImplementation(undefined)
-      setSafeSDK(undefined)
+      clearSafeSDK()
       return
     }
 
-    getSafeImplementation(web3ReadOnly, address, chainId)
-      .then((impl) => {
-        if (!impl || impl === ethers.constants.HashZero) {
-          throw new Error(`Nothing set on storage slot 0 in ${address}.`)
-        }
-
-        let implementation = bytes32ToAddress(impl)
+    let current = true
+    getSafeSDKAndImplementation(web3ReadOnly, address, chainId, multisendAddress, multisendCallOnlyAddress)
+      .then(([sdk, implementation]) => {
+        if (!current) return
         setSafeImplementation(implementation)
-
-        // A read-only instance of the SDK is sufficient because we connect the signer to it when needed
-        return initSafeSDK({
-          provider: web3ReadOnly,
-          chainId,
-          address,
-          implementation,
-          multisendAddress,
-          multisendCallOnlyAddress,
-        })
+        setSafeSDK(sdk)
       })
-      .then(setSafeSDK)
       .catch((_e) => {
-        if (_e.skip) return
+        if (!current || _e?.skip) return
 
-        setSafeImplementation(undefined)
-        setSafeSDK(undefined)
+        clearSafeSDK()
 
         const e = asError(_e)
         dispatch(
@@ -143,5 +135,9 @@ export const useInitSafeCoreSDK = () => {
         )
         trackError(ErrorCodes._105, e.message)
       })
+
+    return () => {
+      current = false
+    }
   }, [dispatch, address, chainId, web3ReadOnly, multisendAddress, multisendCallOnlyAddress])
 }

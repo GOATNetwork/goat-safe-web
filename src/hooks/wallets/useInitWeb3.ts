@@ -85,10 +85,12 @@ export const useInitWeb3 = () => {
     }
 
     if (effectiveRpcUrl) {
+      let current = true
       const web3ReadOnly = createWeb3ReadOnly(effectiveRpcUrl)
 
       web3ReadOnly._networkPromise
         .then((network) => {
+          if (!current) return
           setWeb3ReadOnly(web3ReadOnly)
           dispatch(closeByGroupKey({ groupKey: RPC_URL_ERROR_KEY }))
 
@@ -104,6 +106,7 @@ export const useInitWeb3 = () => {
           setMultiWeb3ReadOnly(multiWeb3ReadOnly)
         })
         .catch((error) => {
+          if (!current) return
           if (customRpcUrl) {
             dispatch(
               setRpc({
@@ -125,6 +128,10 @@ export const useInitWeb3 = () => {
             router.push({ pathname: AppRoutes.welcome.index, query: { chain: chain.shortName } })
           }
         })
+
+      return () => {
+        current = false
+      }
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
