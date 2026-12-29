@@ -250,10 +250,71 @@ async function handoff(browser) {
     throw e
   }
 }
-async function coldLoad(browser) {
+// Exercise the real wallet picker. Providers and accounts are local test doubles.
+async function injectedRouting(browser) {
+  for (const legacy of [false, true]) {
+    const { page, errs } = await pageFor(browser, { width: 1280, height: 850 })
+    await page.addInitScript((legacy) => {
+      window.accountRequests = []
+      const provider = (label, digit) => ({
+        isMetaMask: true,
+        on: () => {},
+        removeListener: () => {},
+        request: async ({ method }) => {
+          switch (method) {
+            case 'eth_requestAccounts':
+              window.accountRequests.push(label)
+              return ['0x' + digit.repeat(40)]
+            case 'eth_accounts':
+              return ['0x' + digit.repeat(40)]
+            case 'eth_chainId':
+              return '0x929'
+            case 'net_version':
+              return '2345'
+            case 'eth_getBalance':
+              return '0x0'
+            case 'eth_getCode':
+              return '0x'
+            default:
+              throw Error('Unexpected test wallet method ' + method)
+          }
+        },
+      })
+      const rabby = { ...provider('Rabby', '2'), isRabby: true }
+      window.ethereum = rabby
+      if (legacy) {
+        rabby.providers = [rabby, provider('MetaMask', '1')]
+      } else {
+        window.addEventListener('eip6963:requestProvider', () =>
+          window.dispatchEvent(
+            new CustomEvent('eip6963:announceProvider', { detail: { info: { rdns: 'io.rabby' }, provider: rabby } }),
+          ),
+        )
+      }
+    }, legacy)
+    await page.goto(host + '/welcome/')
+    await page.waitForFunction(() => window.next?.router?.isReady)
+    await page
+      .getByRole('button', { name: /^Connect/ })
+      .first()
+      .click()
+    const picker = page.locator('onboard-v2')
+    const rabby = picker.getByText('Rabby Wallet', { exact: true })
+    await rabby.first().waitFor()
+    const meta = picker.getByText('MetaMask', { exact: true })
+    if (!legacy) assert.equal(await meta.count(), 0, 'Rabby must not appear as MetaMask')
+    await (legacy ? meta : rabby).first().click()
+    const center = page.getByTestId('open-account-center')
+    await center.getByText(legacy ? /0x1111/ : /0x2222/).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.accountRequests), [legacy ? 'MetaMask' : 'Rabby'])
+    assert.deepEqual(errs, [])
+    await page.close()
+  }
+}
+async function coldLoad(browser, flow) {
   for (const scheme of ['light', 'dark']) {
     const { page, release, errs } = await pageFor(browser, { width: 1280, height: 850 }, true, scheme)
-    await page.goto(host + '/new-safe/load/?chain=goat', { waitUntil: 'commit' })
+    await page.goto(host + '/new-safe/' + flow + '/?chain=goat', { waitUntil: 'commit' })
     const input = page.locator('input[name=name]')
     await input.waitFor()
     assert.ok(await input.isDisabled(), 'The server-rendered form must not accept an unregistered name')
@@ -277,10 +338,12 @@ async function run() {
       fs.readdirSync(path.join(root, '_next/static')).filter((n) => !['chunks', 'css', 'media'].includes(n)),
     )
     if (process.argv.includes('--handoff')) return await handoff(browser)
+    await injectedRouting(browser)
     await smoke(browser)
     await notificationRace(browser)
     await welcomeLayout(browser)
-    await coldLoad(browser)
+    await coldLoad(browser, 'load')
+    await coldLoad(browser, 'create')
     console.log('Static checks passed')
   } finally {
     await browser.close()

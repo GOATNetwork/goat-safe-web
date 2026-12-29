@@ -137,6 +137,21 @@ async function findExecution(provider: providers.JsonRpcProvider, s: Submission,
     return true
   }
   for (const hash of hashes) {
+    // The same Safe proposal can be mined by someone else. Only an outer
+    // transaction from our sender at our nonce can replace our submission.
+    if (![s.hash, s.replacement].some((h) => h?.toLowerCase() === hash.toLowerCase())) {
+      const replacement = await provider.getTransaction(hash).catch(() => null)
+      if (
+        !replacement ||
+        s.nonce === undefined ||
+        replacement.nonce !== s.nonce ||
+        replacement.from.toLowerCase() !== s.sender.toLowerCase() ||
+        replacement.hash.toLowerCase() !== hash.toLowerCase()
+      ) {
+        conclude(s, 'unverified')
+        return true
+      }
+    }
     const receipt = await provider.getTransactionReceipt(hash)
     const result =
       receipt && receipt.transactionHash.toLowerCase() === hash.toLowerCase()
@@ -160,6 +175,10 @@ export async function recoverSubmission(provider: providers.JsonRpcProvider, s: 
   const hash = s.replacement ?? s.hash
   const receipt = await provider.getTransactionReceipt(hash)
   if (receipt) {
+    if (receipt.transactionHash?.toLowerCase() !== hash.toLowerCase()) {
+      conclude(s, 'unverified')
+      return
+    }
     if (s.replacement) {
       const replacement = await provider.getTransaction(hash)
       if (

@@ -59,7 +59,7 @@ it('checks replacement receipts and recovers pending broadcast hashes after relo
   const restored = submission('restored')
   const rpc = {
     getNetwork: async () => ({ chainId: 2345 }),
-    getTransactionReceipt: async () => receipt(event(version)),
+    getTransactionReceipt: async () => ({ ...receipt(event(version)), transactionHash: restored.hash }),
   }
   await recoverSubmission(rpc as unknown as providers.JsonRpcProvider, restored)
   expect(readSubmission('2345', restored.txId)?.status).toBe('success')
@@ -121,6 +121,7 @@ it.each(versions)(
       }),
       getBlockNumber: async () => 500,
       getLogs: jest.fn(async () => [log]),
+      getTransaction: async () => ({ from: record.sender, nonce: record.nonce, hash: replacement }),
     }
     await recoverSubmission(provider as unknown as providers.JsonRpcProvider, record)
     expect(provider.getLogs).toHaveBeenCalledWith(
@@ -152,8 +153,8 @@ it('does not poll a mined but unverified receipt until manual retry', async () =
   const record = submission('unverified')
   const read = jest
     .fn()
-    .mockResolvedValueOnce(receipt())
-    .mockResolvedValue(receipt(event(version)))
+    .mockResolvedValueOnce({ ...receipt(), transactionHash: record.hash })
+    .mockResolvedValue({ ...receipt(event(version)), transactionHash: record.hash })
   const rpc = {
     getNetwork: async () => ({ chainId: 2345 }),
     getTransactionReceipt: read,
@@ -165,4 +166,42 @@ it('does not poll a mined but unverified receipt until manual retry', async () =
   await recoverSubmission(rpc, record, true)
   expect(readSubmission('2345', record.txId)?.status).toBe('success')
   expect(read).toHaveBeenCalledTimes(2)
+})
+
+it.each(['different sender', 'different nonce', 'missing transaction'])(
+  'never credits a log from another execution as a replacement (%s)',
+  async (reason) => {
+    const record = { ...submission('other ' + reason), nonce: 1 }
+    const outer = utils.id('other executor')
+    const log = { ...event(version), transactionHash: outer }
+    const provider = {
+      getNetwork: async () => ({ chainId: 2345 }),
+      getBlockNumber: async () => 500,
+      getTransactionCount: async () => 2,
+      getLogs: async () => [log],
+      getTransactionReceipt: async (hash: string) =>
+        hash === outer ? { ...receipt(log), transactionHash: outer } : null,
+      getTransaction: async () =>
+        reason === 'missing transaction'
+          ? null
+          : {
+              hash: outer,
+              from: reason === 'different sender' ? safeAddress : record.sender,
+              nonce: reason === 'different nonce' ? 2 : 1,
+            },
+    }
+    await recoverSubmission(provider as unknown as providers.JsonRpcProvider, record)
+    expect(readSubmission('2345', record.txId)?.status).toBe('unverified')
+    expect(readSubmission('2345', record.txId)?.replacement).toBeUndefined()
+  },
+)
+
+it('does not accept a matching Safe log from a receipt returned for the wrong hash', async () => {
+  const record = submission('wrong outer hash')
+  const provider = {
+    getNetwork: async () => ({ chainId: 2345 }),
+    getTransactionReceipt: async () => receipt(event(version)),
+  }
+  await recoverSubmission(provider as unknown as providers.JsonRpcProvider, record)
+  expect(readSubmission('2345', record.txId)?.status).toBe('unverified')
 })

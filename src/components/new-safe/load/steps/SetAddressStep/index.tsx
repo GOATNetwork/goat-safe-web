@@ -21,7 +21,7 @@ import { useMnemonicSafeName } from '@/hooks/useMnemonicName'
 import { useAddressResolver } from '@/hooks/useAddressResolver'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import AddressInput from '@/components/common/AddressInput'
-import React from 'react'
+import HydratedForm from '@/components/new-safe/HydratedForm'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
 import { useAppSelector } from '@/store'
@@ -43,9 +43,6 @@ type FormData = {
 }
 
 const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeFormData>) => {
-  // The exported form is visible before React Hook Form registers its inputs.
-  const [ready, setReady] = React.useState(false)
-  React.useEffect(() => setReady(true), [])
   const currentChainId = useChainId()
   const currentChain = useCurrentChain()
   const addedSafes = useAppSelector((state) => selectAddedSafes(state, currentChainId))
@@ -113,78 +110,71 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
   return (
     <FormProvider {...formMethods}>
-      <form onSubmit={onFormSubmit} aria-busy={!ready}>
-        <fieldset disabled={!ready} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <Box className={layoutCss.row}>
-            <Grid container spacing={[3, 1]} mb={3} pr="40px">
-              <Grid item xs={12} md>
-                <NameInput
-                  name={Field.name}
-                  label={errors?.[Field.name]?.message || 'Name'}
-                  placeholder={fallbackName}
-                  InputLabelProps={{ shrink: true }}
-                  InputProps={{
-                    endAdornment: resolving ? (
+      <HydratedForm onSubmit={onFormSubmit}>
+        <Box className={layoutCss.row}>
+          <Grid container spacing={[3, 1]} mb={3} pr="40px">
+            <Grid item xs={12} md>
+              <NameInput
+                name={Field.name}
+                label={errors?.[Field.name]?.message || 'Name'}
+                placeholder={fallbackName}
+                InputLabelProps={{ shrink: true }}
+                InputProps={{
+                  endAdornment: resolving ? (
+                    <InputAdornment position="end">
+                      <CircularProgress size={20} />
+                    </InputAdornment>
+                  ) : (
+                    <Tooltip
+                      title="This name is stored locally and will never be shared with us or any third parties."
+                      arrow
+                      placement="top"
+                    >
                       <InputAdornment position="end">
-                        <CircularProgress size={20} />
+                        <SvgIcon component={InfoIcon} inheritViewBox />
                       </InputAdornment>
-                    ) : (
-                      <Tooltip
-                        title="This name is stored locally and will never be shared with us or any third parties."
-                        arrow
-                        placement="top"
-                      >
-                        <InputAdornment position="end">
-                          <SvgIcon component={InfoIcon} inheritViewBox />
-                        </InputAdornment>
-                      </Tooltip>
-                    ),
-                  }}
-                />
-              </Grid>
-              <Grid item order={[-1, 1]}>
-                <Box className={css.select}>
-                  <NetworkSelector />
-                </Box>
-              </Grid>
+                    </Tooltip>
+                  ),
+                }}
+              />
             </Grid>
+            <Grid item order={[-1, 1]}>
+              <Box className={css.select}>
+                <NetworkSelector />
+              </Box>
+            </Grid>
+          </Grid>
 
-            <AddressInput label="Safe Account" validate={validateSafeAddress} name={Field.address} />
+          <AddressInput label="Safe Account" validate={validateSafeAddress} name={Field.address} />
 
-            <Typography mt={4}>
-              By continuing, you agree to have read and understood the{' '}
-              <Link href={AppRoutes.imprint} passHref legacyBehavior>
-                <MUILink>legal imprint</MUILink>
-              </Link>
-              .
-            </Typography>
+          <Typography mt={4}>
+            By continuing, you agree to have read and understood the{' '}
+            <Link href={AppRoutes.imprint} passHref legacyBehavior>
+              <MUILink>legal imprint</MUILink>
+            </Link>
+            .
+          </Typography>
+        </Box>
+
+        <Divider />
+
+        <Box className={layoutCss.row}>
+          <Box display="flex" flexDirection="row" justifyContent="space-between" gap={3}>
+            <Button variant="outlined" size="small" onClick={handleBack} startIcon={<ArrowBackIcon fontSize="small" />}>
+              Back
+            </Button>
+            <Button
+              data-testid="load-safe-next-btn"
+              type="submit"
+              variant="contained"
+              size="stretched"
+              disabled={!isValid}
+            >
+              Next
+            </Button>
           </Box>
-
-          <Divider />
-
-          <Box className={layoutCss.row}>
-            <Box display="flex" flexDirection="row" justifyContent="space-between" gap={3}>
-              <Button
-                variant="outlined"
-                size="small"
-                onClick={handleBack}
-                startIcon={<ArrowBackIcon fontSize="small" />}
-              >
-                Back
-              </Button>
-              <Button
-                data-testid="load-safe-next-btn"
-                type="submit"
-                variant="contained"
-                size="stretched"
-                disabled={!isValid}
-              >
-                Next
-              </Button>
-            </Box>
-          </Box>
-        </fieldset>
-      </form>
+        </Box>
+      </HydratedForm>
     </FormProvider>
   )
 }

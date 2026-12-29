@@ -1,3 +1,4 @@
+import { nativePaymentSummary } from '@/utils/nativeTransfer'
 import { claimSuccess } from '@/services/tx/successNotice'
 import { selectChains } from '@/store/chainsSlice'
 import { selectTxFromHistory } from '@/store/txHistorySlice'
@@ -76,7 +77,7 @@ const useTxNotifications = (): void => {
       txSubscribe(event, async (detail) => {
         const isError = 'error' in detail
         const isSuccess = successEvents.includes(event)
-        const message = isError ? `${baseMessage} ${formatError(detail.error)}` : baseMessage
+        let message = isError ? `${baseMessage} ${formatError(detail.error)}` : baseMessage
         const txId = 'txId' in detail ? detail.txId : undefined
         const txHash = 'txHash' in detail ? detail.txHash : undefined
         const groupKey = 'groupKey' in detail && detail.groupKey ? detail.groupKey : txId || ''
@@ -90,6 +91,14 @@ const useTxNotifications = (): void => {
         if (event === TxEvent.SUCCESS && 'safeTxHash' in detail) {
           const id = detail.chainId ?? chain.chainId
           if (!(await claimSuccess(id, sourceSafe, detail.safeTxHash))) return
+          const data = detail.decodedTxData
+          const payment =
+            data &&
+            nativePaymentSummary(
+              { operation: data.operation, hexData: data.data, to: { value: data.to }, value: data.value },
+              sourceChain?.nativeCurrency,
+            )
+          if (payment) message += ' ' + payment
           const nonce = detail.nonce === undefined ? '' : ' · Nonce ' + detail.nonce
           humanDescription =
             'Safe ' +

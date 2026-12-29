@@ -1,3 +1,5 @@
+import { nativePaymentSummary } from '@/utils/nativeTransfer'
+import { useCurrentChain } from '@/hooks/useChains'
 import TxShareLink from '../TxShareLink'
 import { useSafeTransactionFromDetails } from '@/hooks/useConvertTx'
 import { type Palette } from '@mui/material'
@@ -48,6 +50,8 @@ type TxSummaryProps = {
 
 const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement => {
   const tx = item.transaction
+  const currency = useCurrentChain()?.nativeCurrency
+  const payment = !txDetails.verificationError && nativePaymentSummary(txDetails.txData, currency)
   const { safe } = useSafeInfo()
   const expired = isExpiredProposal(tx, safe.nonce)
   const txStatusLabel = useTransactionStatus(tx)
@@ -100,6 +104,8 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
       >
         {txDetails.batchCalls?.length ? (
           <Typography>Batch · {txDetails.batchCalls.length} calls</Typography>
+        ) : payment ? (
+          <Typography sx={{ overflowWrap: 'anywhere' }}>{payment}</Typography>
         ) : (
           <TxInfo info={tx.txInfo} />
         )}

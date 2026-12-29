@@ -88,7 +88,8 @@ export const WalletInfo = ({
         ))}
         {!!others.length && (
           <Typography variant="caption">
-            Disconnecting may activate another wallet. Check the active account before signing.
+            Checkmarks in the wallet picker show connected wallets. Only the active wallet signs. Disconnecting may
+            activate another wallet.
           </Typography>
         )}
         <Box className={css.row}>

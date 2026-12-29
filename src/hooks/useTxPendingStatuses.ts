@@ -1,4 +1,4 @@
-import { readSubmission, resumeExecutions } from '@/services/tx/receipts'
+import { readSubmission, resumeExecutions, submissionEvent } from '@/services/tx/receipts'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { clearPendingTx, setPendingTx, selectPendingTxs, PendingStatus } from '@/store/pendingTxsSlice'
 import { useEffect, useRef } from 'react'
@@ -69,12 +69,22 @@ const useTxPendingStatuses = (): void => {
   const { chainId } = safe
   useTxMonitor()
   useEffect(() => {
+    const reconcile = () => {
+      dispatch(reconcileHistory())
+    }
+    // Reconcile restored submissions and same-tab receipt updates, including
+    // unverified results which intentionally emit no success or failure event.
+    reconcile()
+    window.addEventListener(submissionEvent, reconcile)
     const onStorage = (event: StorageEvent) => {
       if (event.key?.startsWith(LS_NAMESPACE + 'execution__') || event.key === LS_NAMESPACE + 'pendingTxs')
         dispatch(reconcileHistory())
     }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(submissionEvent, reconcile)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [dispatch])
 
   // Subscribe to pending statuses

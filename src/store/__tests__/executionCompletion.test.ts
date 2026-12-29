@@ -59,28 +59,88 @@ test.each([true, false])('completes immediately and once over three polls, histo
   clearInterval(poll)
   unsubscribe()
 })
-test('unverified journal, conflicting chain, Safe or submission do not report success', () => {
-  const read = jest.spyOn(receipts, 'readSubmission')
-  const store = makeStore(),
-    notify = jest.fn()
+const alternateHash = '0x' + '99'.repeat(32)
+function track(record: receipts.Submission | null) {
+  const read = jest.spyOn(receipts, 'readSubmission').mockReturnValue(record)
+  const store = makeStore()
+  const notify = jest.fn()
   const unsubscribe = txSubscribe(TxEvent.SUCCESS, notify)
   store.dispatch(setPendingTx({ ...pending, txId }))
-  for (const status of ['pending', 'failure', 'reverted', 'cancelled', 'unverified'] as const) {
-    read.mockReturnValue({ ...journal, status })
-    store.dispatch(history())
-  }
-  read.mockReturnValue({ ...journal, status: 'success' })
+  return { store, notify, unsubscribe, read }
+}
+test('a different chain, Safe or Safe transaction cannot release this attempt', () => {
+  const { store, notify, unsubscribe } = track({ ...journal, status: 'success' })
   for (const entry of [
     { ...item, chainId: '1' },
     { ...item, safeAddress: '0x00' },
-    { ...item, txHash: '0x01' },
     { ...item, safeTxHash: '0x02' },
-  ])
+  ]) {
     store.dispatch(history(entry))
+    expect(store.getState().pendingTxs[txId]).toBeDefined()
+  }
   expect(notify).not.toHaveBeenCalled()
+  unsubscribe()
+})
+test.each(['failure', 'reverted', 'cancelled', 'unverified'] as const)(
+  '%s never credits local success, even when history confirms the proposal',
+  (status) => {
+    const { store, notify, unsubscribe } = track({ ...journal, status })
+    store.dispatch(history())
+    expect(store.getState().pendingTxs).toEqual({})
+    expect(notify).not.toHaveBeenCalled()
+    unsubscribe()
+  },
+)
+test.each([journal, null, { ...journal, status: 'success' as const }])(
+  'another execution releases pending without a local success %#',
+  (record) => {
+    const { store, notify, unsubscribe } = track(record)
+    store.dispatch(history({ ...item, txHash: alternateHash }))
+    expect(store.getState().pendingTxs).toEqual({})
+    store.dispatch(reconcileHistory())
+    expect(notify).not.toHaveBeenCalled()
+    unsubscribe()
+  },
+)
+test('a known replacement waits for the matching verified receipt', () => {
+  const replacement = { ...journal, replacement: alternateHash }
+  const { store, notify, unsubscribe, read } = track(replacement)
+  store.dispatch(history({ ...item, txHash: alternateHash }))
   expect(store.getState().pendingTxs[txId]).toBeDefined()
-  read.mockReturnValue({ ...journal, status: 'success', replacement: '0x01' })
-  store.dispatch(history({ ...item, txHash: '0x01' }))
+  expect(notify).not.toHaveBeenCalled()
+  read.mockReturnValue({ ...replacement, status: 'success' })
+  store.dispatch(reconcileHistory())
+  expect(store.getState().pendingTxs).toEqual({})
   expect(notify).toHaveBeenCalledTimes(1)
+  unsubscribe()
+})
+test('unverified terminal attempt releases only its own pending entry even without history', () => {
+  const { store, notify, unsubscribe, read } = track(journal)
+  const unverified = { ...journal, status: 'unverified' as const }
+  for (const other of [
+    journal,
+    { ...unverified, hash: alternateHash },
+    { ...unverified, safeAddress: '0x00' },
+    { ...unverified, expected: '0x00' },
+    { ...unverified, chainId: '1' },
+    { ...unverified, txId: 'other' },
+  ]) {
+    read.mockReturnValue(other)
+    store.dispatch(reconcileHistory())
+    expect(store.getState().pendingTxs[txId]).toBeDefined()
+  }
+  read.mockReturnValue(unverified)
+  store.dispatch(reconcileHistory())
+  expect(store.getState().pendingTxs).toEqual({})
+  expect(notify).not.toHaveBeenCalled()
+  unsubscribe()
+})
+
+test('a pending attempt that has no execution hash cannot claim an unrelated SUCCESS', () => {
+  const { store, notify, unsubscribe } = track(null)
+  store.dispatch(setPendingTx({ chainId, safeAddress, txId, status: PendingStatus.SUBMITTING }))
+  store.dispatch(history())
+  expect(store.getState().pendingTxs).toEqual({})
+  expect(notify).not.toHaveBeenCalled()
   unsubscribe()
 })

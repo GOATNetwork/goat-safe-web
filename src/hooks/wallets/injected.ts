@@ -1,3 +1,4 @@
+import { ProviderIdentityFlag, ProviderLabel } from '@web3-onboard/injected-wallets'
 import type { EIP1193Provider, WalletInit } from '@web3-onboard/common'
 
 type Injected = EIP1193Provider & {
@@ -9,22 +10,28 @@ type Injected = EIP1193Provider & {
 type Host = { ethereum?: Injected; okxwallet?: Injected }
 const isOKX = (p: Injected, host: Host) => p === host.okxwallet || p.isOkxWallet || p.isOKExWallet
 const isProvider = (p?: Injected): p is Injected => typeof p?.request === 'function'
-const metamask = 'MetaMask',
-  okx = 'OKX Wallet'
+const { MetaMask: metamask, OKXWallet: okx } = ProviderLabel
+const otherFlags = [
+  ...Object.values(ProviderIdentityFlag).filter(
+    (flag) =>
+      flag !== ProviderIdentityFlag.MetaMask &&
+      flag !== ProviderIdentityFlag.Detected &&
+      flag !== ProviderIdentityFlag.OKXWallet,
+  ),
+  'isTrustWallet',
+]
+const otherBrand = (p: Injected) => otherFlags.some((flag) => Boolean(Reflect.get(p, flag)))
+const okxDomains = new Set(['com.okex.wallet', 'com.okx.wallet', 'com.okx'])
 
-// Keep the provider reference, never the event's icon or free-form label. RDNS is a discovery hint only.
+// A provider that announces another brand must never re-enter via a legacy alias.
+// Track conflicts by instance so the result does not depend on announcement order.
 export const discoverInjected = (host: Host, events: EventTarget) => {
-  const all = new Map<string, Set<Injected>>()
-  const add = (label: string, p: Injected) => {
-    const list = all.get(label) ?? new Set()
-    list.add(p)
-    all.set(label, list)
-  }
+  const announced = new Map<Injected, ProviderLabel | undefined>()
   const announce = (event: Event) => {
     const { info, provider } = (event as CustomEvent).detail ?? {}
     if (!isProvider(provider)) return
-    if (info?.rdns === 'io.metamask' && !isOKX(provider, host)) add(metamask, provider)
-    if (['com.okex.wallet', 'com.okx.wallet', 'com.okx'].includes(info?.rdns)) add(okx, provider)
+    const brand = info?.rdns === 'io.metamask' ? metamask : okxDomains.has(info?.rdns) ? okx : undefined
+    announced.set(provider, announced.has(provider) && announced.get(provider) !== brand ? undefined : brand)
   }
   events.addEventListener('eip6963:announceProvider', announce)
   try {
@@ -32,21 +39,27 @@ export const discoverInjected = (host: Host, events: EventTarget) => {
   } finally {
     events.removeEventListener('eip6963:announceProvider', announce)
   }
+
+  const metaProviders = new Set<Injected>()
+  const okxProviders = new Set<Injected>()
+  for (const [provider, brand] of announced) {
+    if (!brand || otherBrand(provider)) continue
+    if (brand === metamask && !isOKX(provider, host)) metaProviders.add(provider)
+    if (brand === okx) okxProviders.add(provider)
+  }
   const providers = Array.isArray(host.ethereum?.providers) ? host.ethereum.providers : [host.ethereum]
-  const legacy = providers.filter(isProvider)
-  const hasMeta = all.has(metamask),
-    hasOKX = all.has(okx)
-  if (!hasMeta) for (const p of legacy) if (p.isMetaMask && !isOKX(p, host)) add(metamask, p)
-  if (!hasOKX) {
-    if (isProvider(host.okxwallet)) add(okx, host.okxwallet)
-    else for (const p of legacy) if (isOKX(p, host)) add(okx, p)
+  const eligible = (p?: Injected): p is Injected => isProvider(p) && !announced.has(p) && !otherBrand(p)
+  const legacy = providers.filter(eligible)
+  if (!metaProviders.size) {
+    for (const p of legacy) if (p.isMetaMask && !isOKX(p, host)) metaProviders.add(p)
+  }
+  if (!okxProviders.size) {
+    if (eligible(host.okxwallet)) okxProviders.add(host.okxwallet)
+    else for (const p of legacy) if (isOKX(p, host)) okxProviders.add(p)
   }
   return (label: string) => {
-    const list = all.get(label)
-    if (list?.size !== 1) return
-    const [p] = list
-    if (all.get(label === metamask ? okx : metamask)?.has(p)) return
-    return p
+    const candidates = label === metamask ? metaProviders : label === okx ? okxProviders : undefined
+    if (candidates?.size === 1) return candidates.values().next().value
   }
 }
 

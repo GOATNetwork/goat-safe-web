@@ -1,3 +1,4 @@
+import { ProviderIdentityFlag } from '@web3-onboard/injected-wallets'
 import type { OnboardAPI } from '@web3-onboard/core'
 import { discoverInjected } from './injected'
 import { checkWallet, guardedSigner, trackWallet } from './session'
@@ -39,6 +40,52 @@ test('EIP-6963 pins unique interfaces even if the default changes. Ambiguous leg
   expect(legacy('MetaMask')).toBeUndefined()
   expect(discoverInjected(host, new EventTarget())('OKX Wallet')).toBe(okx.provider)
 })
+function announcements(provider: ConnectedWallet['provider'], ...domains: string[]) {
+  const events = new EventTarget()
+  events.addEventListener('eip6963:requestProvider', () => {
+    for (const rdns of domains)
+      events.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { info: { rdns }, provider } }))
+  })
+  return events
+}
+
+test.each(['io.rabby', 'com.coinbase.wallet', 'app.phantom', 'com.trustwallet.app', 'org.example.other'])(
+  'never relabels %s as a legacy wallet',
+  (rdns) => {
+    const { provider } = mockWallet()
+    const events = announcements(provider, rdns)
+    expect(discoverInjected({ ethereum: provider }, events)('MetaMask')).toBeUndefined()
+    expect(discoverInjected({ ethereum: provider, okxwallet: provider }, events)('OKX Wallet')).toBeUndefined()
+  },
+)
+
+test.each([
+  ['io.metamask', 'io.rabby'],
+  ['io.rabby', 'io.metamask'],
+  ['io.metamask', 'com.okex.wallet'],
+  ['com.okx.wallet', 'io.rabby'],
+])('drops conflicting announcements %s and %s in either order', (a, b) => {
+  const { provider } = mockWallet()
+  const selected = discoverInjected({ ethereum: provider }, announcements(provider, a, b))
+  expect(selected('MetaMask')).toBeUndefined()
+  expect(selected('OKX Wallet')).toBeUndefined()
+})
+
+const foreignFlags = [
+  ...Object.values(ProviderIdentityFlag).filter(
+    (flag) => flag !== ProviderIdentityFlag.MetaMask && flag !== ProviderIdentityFlag.Detected,
+  ),
+  'isTrustWallet',
+  'isOKExWallet',
+]
+test.each(foreignFlags)('excludes %s from legacy and announced MetaMask candidates', (flag) => {
+  const meta = mockWallet().provider
+  const other = Object.assign(mockWallet().provider, { [flag]: true })
+  const selected = discoverInjected({ ethereum: { ...other, providers: [other, meta] } }, new EventTarget())
+  expect(selected('MetaMask')).toBe(meta)
+  expect(discoverInjected({ ethereum: other }, announcements(other, 'io.metamask'))('MetaMask')).toBeUndefined()
+})
+
 test.each(['eth_signTypedData_v4', 'personal_sign', 'eth_sendTransaction'])(
   '%s never reaches a different provider, even with the same address',
   async (method) => {
