@@ -1,3 +1,4 @@
+import { Readable } from 'stream'
 import https from 'https'
 import { resolveTokenListUrl } from '@/utils/tokenListUrl'
 
@@ -47,35 +48,47 @@ const fetchJsonWithRedirects = (
   })
 }
 
-describe('Uniswap token list gateway', () => {
-  test('fetches the token list from dweb.link', async () => {
-    const body = await fetchJsonWithRedirects('https://dweb.link/ipns/tokens.uniswap.org', 10_000)
-    const tokens = (body.tokens ?? []) as unknown[]
+const sources = ['ipns/tokens.uniswap.org', 'ipfs://bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q']
 
-    expect(typeof body.name).toBe('string')
-    expect(Array.isArray(tokens)).toBe(true)
-    expect(tokens.length).toBeGreaterThan(0)
-  }, 30_000)
-})
-
-describe('Custom token list gateway', () => {
-  test('resolves and fetches the real custom token list from ipfs://', async () => {
-    const customTokenListUrl = 'ipfs://bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q'
-    const resolvedUrl = resolveTokenListUrl(customTokenListUrl, 'https://dweb.link')
-
-    expect(resolvedUrl).toBe('https://dweb.link/ipfs/bafybeibfuyyvx5es7eribsgd2u5m2775nhdt53dwnj6sep7ucqjo46rb6q')
-    try {
-      const body = await fetchJsonWithRedirects(resolvedUrl!, 20_000)
-      const tokens = (body.tokens ?? []) as unknown[]
-
+if (process.env.GOAT_GATEWAY_PROBE === '1') {
+  test.each(sources)(
+    'live gateway returns a nonempty list for %s',
+    async (source) => {
+      const url = resolveTokenListUrl(source, 'https://dweb.link')!
+      const body = await fetchJsonWithRedirects(url, 15000)
       expect(typeof body.name).toBe('string')
-      expect(Array.isArray(tokens)).toBe(true)
-      expect(tokens.length).toBeGreaterThan(0)
-    } catch (error) {
-      // This CID can be intermittently unavailable on dweb.link.
-      expect((error as Error).message).toMatch(
-        /Unexpected status code 5\d\d while fetching|Timed out after \d+ms while fetching/,
-      )
-    }
-  }, 45_000)
-})
+      expect(Array.isArray(body.tokens)).toBe(true)
+      expect((body.tokens as unknown[]).length).toBeGreaterThan(0)
+    },
+    65000,
+  )
+} else {
+  const url = 'https://fixture.invalid/list'
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+  const reply = (statusCode: number, content = '') => {
+    const response = Object.assign(Readable.from([content]), { statusCode, headers: { location: '/next' } })
+    const get = jest.spyOn(https, 'get')
+    get.mockImplementationOnce(((_url: string, handler: (r: typeof response) => void) => {
+      handler(response)
+      return { setTimeout: jest.fn(), on: jest.fn() }
+    }) as unknown as typeof https.get)
+    return get
+  }
+
+  test('follows a relative redirect and parses JSON offline', async () => {
+    const get = reply(302)
+    reply(200, '{"tokens":[{"symbol":"QAT"}]}')
+    await expect(fetchJsonWithRedirects(url, 100)).resolves.toEqual({ tokens: [{ symbol: 'QAT' }] })
+    expect(get.mock.calls[1][0]).toBe('https://fixture.invalid/next')
+  })
+  test.each([429, 503])('reports HTTP %i without treating it as success', async (code) => {
+    reply(code)
+    await expect(fetchJsonWithRedirects(url, 100)).rejects.toThrow(String(code))
+  })
+  test('reports invalid JSON', async () => {
+    reply(200, '<html>')
+    await expect(fetchJsonWithRedirects(url, 100)).rejects.toThrow(SyntaxError)
+  })
+}

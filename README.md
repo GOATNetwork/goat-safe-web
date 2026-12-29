@@ -87,3 +87,9 @@ yarn build
 # Preview static ./out bundle locally on http://localhost:8080
 yarn serve
 ```
+
+### QA checks
+
+Run `yarn test --ci --watch=false` for the offline suite. Run `yarn test:gateway` separately to probe the two public token lists. A timeout, HTTP 429 or an empty list fails the live probe.
+
+After `yarn build`, use `yarn test:static` to test the exported site with Chromium. The runner requires Playwright Core and a matching headless Chromium. To keep QA tools outside the app dependency tree, install them in a separate directory and set `QA_PLAYWRIGHT_PATH` to the absolute path of its `node_modules/playwright-core`. Set `QA_CHROMIUM` to the browser executable if it is outside the Playwright cache. The browser uses a fresh context with requests intercepted locally.
