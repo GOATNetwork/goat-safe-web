@@ -46,10 +46,10 @@ describe('ExecuteForm', () => {
     })
   })
 
-  it('shows estimated fees', () => {
+  it('shows the maximum fee', () => {
     const { getByText } = render(<ExecuteForm {...defaultProps} />)
 
-    expect(getByText('Estimated fee')).toBeInTheDocument()
+    expect(getByText('Maximum fee')).toBeInTheDocument()
   })
 
   it('shows a non-owner error if the transaction still needs signatures and its not an owner', () => {

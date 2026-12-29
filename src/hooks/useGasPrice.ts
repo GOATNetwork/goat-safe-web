@@ -1,3 +1,5 @@
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
+import { goatFees } from '@/services/tx/networkFee'
 import { BigNumber } from 'ethers'
 import type { FeeData } from '@ethersproject/abstract-provider'
 import type {
@@ -131,8 +133,13 @@ const useGasPrice = (): AsyncResult<GasFeeParams> => {
   const provider = useWeb3ReadOnly()
   const isEIP1559 = !!chain && hasFeature(chain, FEATURES.EIP1559)
 
-  const [gasPrice, gasPriceError, gasPriceLoading] = useAsync(
+  const goat = chain?.chainId === GOAT_MAINNET_CHAIN_ID && isEIP1559 && !gasPriceConfigs?.length
+  const [result, gasPriceError, gasPriceLoading] = useAsync(
     async () => {
+      if (goat) {
+        if (!provider) return
+        return { provider, goat, fees: await goatFees(provider), quotedAt: Date.now() }
+      }
       const [gasEstimation, feeData] = await Promise.all([
         // Fetch gas price from oracles or get a fixed value
         gasPriceConfigs ? getGasPrice(gasPriceConfigs) : undefined,
@@ -142,13 +149,20 @@ const useGasPrice = (): AsyncResult<GasFeeParams> => {
       ])
 
       // Prepare the return values
-      return getGasParameters(gasEstimation, feeData, isEIP1559)
+      return { provider, goat, fees: getGasParameters(gasEstimation, feeData, isEIP1559) }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [gasPriceConfigs, provider, counter, isEIP1559],
+    [gasPriceConfigs, provider, counter, isEIP1559, goat],
     false,
   )
 
+  const gasPrice =
+    result &&
+    result.provider === provider &&
+    result.goat === goat &&
+    !(goat && (gasPriceError || !result.quotedAt || Date.now() - result.quotedAt > REFRESH_DELAY * 2))
+      ? result.fees
+      : undefined
   const isLoading = gasPriceLoading || (!gasPrice && !gasPriceError)
 
   return [gasPrice, gasPriceError, isLoading]

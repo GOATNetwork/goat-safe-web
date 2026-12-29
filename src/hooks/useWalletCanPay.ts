@@ -1,10 +1,10 @@
 import useWalletBalance from '@/hooks/wallets/useWalletBalance'
-import { BigNumber } from 'ethers'
+import { maximumFee } from '@/services/tx/networkFee'
+import type { BigNumber } from 'ethers'
 
 const useWalletCanPay = ({
   gasLimit,
   maxFeePerGas,
-  maxPriorityFeePerGas,
 }: {
   gasLimit?: BigNumber
   maxFeePerGas?: BigNumber | null
@@ -16,7 +16,7 @@ const useWalletCanPay = ({
   // if gasLimit, maxFeePerGas or their walletBalance are missing
   if (!gasLimit || !maxFeePerGas || !walletBalance) return true
 
-  const totalFee = maxFeePerGas.add(maxPriorityFeePerGas || BigNumber.from(0)).mul(gasLimit)
+  const totalFee = maximumFee(gasLimit, maxFeePerGas)
 
   return walletBalance.gte(totalFee)
 }

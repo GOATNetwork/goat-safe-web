@@ -64,8 +64,8 @@ describe('useWalletCanPay', () => {
     expect(result.current).toEqual(true)
   })
 
-  it('should take maxPriorityFeePerGas into account', () => {
-    jest.spyOn(walletBalance, 'default').mockReturnValue([BigNumber.from(42000), undefined, false])
+  it('does not add priority to the fee cap again', () => {
+    jest.spyOn(walletBalance, 'default').mockReturnValue([BigNumber.from(21000), undefined, false])
 
     const { result } = renderHook(() =>
       useWalletCanPay({
@@ -76,5 +76,24 @@ describe('useWalletCanPay', () => {
     )
 
     expect(result.current).toEqual(true)
+  })
+  it.each([
+    ['129153001205427', false],
+    ['129153001205428', true],
+    ['150000000000000', true],
+  ] as const)('checks exact fee cap for balance %s', (balance, canPay) => {
+    jest.spyOn(walletBalance, 'default').mockReturnValue([BigNumber.from(balance), undefined, false])
+    const { result, rerender } = renderHook(
+      (limit: number) =>
+        useWalletCanPay({
+          gasLimit: BigNumber.from(limit),
+          maxFeePerGas: BigNumber.from('1500000014'),
+          maxPriorityFeePerGas: BigNumber.from('1500000000'),
+        }),
+      { initialProps: 86102 },
+    )
+    expect(result.current).toBe(canPay)
+    rerender(150000)
+    expect(result.current).toBe(false)
   })
 })

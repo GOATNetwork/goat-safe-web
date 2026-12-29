@@ -16,7 +16,7 @@ describe('GasParams', () => {
 
     const { getByText } = render(<GasParams params={params} isExecution={true} isEIP1559={true} onEdit={jest.fn} />)
 
-    expect(getByText('Estimated fee')).toBeInTheDocument()
+    expect(getByText('Maximum fee')).toBeInTheDocument()
   })
 
   it('Shows the nonce when signing and if it exists', () => {
@@ -65,7 +65,7 @@ describe('GasParams', () => {
       <GasParams params={params} isExecution={true} isEIP1559={true} onEdit={jest.fn} chain={chainInfo} />,
     )
 
-    expect(getByText('Estimated fee')).toBeInTheDocument()
+    expect(getByText('Maximum fee')).toBeInTheDocument()
     expect(getByText('0.21 SepoliaETH')).toBeInTheDocument()
   })
 
@@ -80,7 +80,7 @@ describe('GasParams', () => {
       <GasParams params={params} isExecution={true} isEIP1559={true} onEdit={jest.fn} />,
     )
 
-    expect(getByText('Estimated fee')).toBeInTheDocument()
+    expect(getByText('Maximum fee')).toBeInTheDocument()
     expect(queryByText('0.21')).not.toBeInTheDocument()
   })
 

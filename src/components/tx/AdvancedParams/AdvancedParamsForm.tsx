@@ -38,6 +38,7 @@ const AdvancedParamsForm = ({ params, ...props }: AdvancedParamsFormProps) => {
   })
   const {
     register,
+    setError,
     handleSubmit,
     formState: { errors },
   } = formMethods
@@ -52,11 +53,17 @@ const AdvancedParamsForm = ({ params, ...props }: AdvancedParamsFormProps) => {
   }
 
   const onSubmit = (data: FormData) => {
+    const cap = safeParseUnits(data.maxFeePerGas)
+    const tip = props.isEIP1559 ? safeParseUnits(data.maxPriorityFeePerGas) : undefined
+    if (!cap || cap.lte(0) || cap.toHexString().length > 66)
+      return setError(AdvancedField.maxFeePerGas, { message: 'Enter a positive fee with up to 9 decimals' })
+    if (props.isEIP1559 && (!tip || tip.lt(0) || tip.gt(cap)))
+      return setError(AdvancedField.maxPriorityFeePerGas, { message: 'Use 0 to max fee, up to 9 decimals' })
     props.onSubmit({
       userNonce: data.userNonce,
       gasLimit: data.gasLimit ? BigNumber.from(data.gasLimit) : undefined,
-      maxFeePerGas: safeParseUnits(data.maxFeePerGas) || params.maxFeePerGas,
-      maxPriorityFeePerGas: safeParseUnits(data.maxPriorityFeePerGas) || params.maxPriorityFeePerGas,
+      maxFeePerGas: cap,
+      maxPriorityFeePerGas: tip,
     })
   }
 
@@ -115,7 +122,7 @@ const AdvancedParamsForm = ({ params, ...props }: AdvancedParamsFormProps) => {
               <Grid item xs={6}>
                 <FormControl fullWidth>
                   <NumberField
-                    label={errors.maxFeePerGas?.message || props.isEIP1559 ? 'Max fee (Gwei)' : 'Gas price (Gwei)'}
+                    label={errors.maxFeePerGas?.message || (props.isEIP1559 ? 'Max fee (Gwei)' : 'Gas price (Gwei)')}
                     error={!!errors.maxFeePerGas}
                     required
                     {...register(AdvancedField.maxFeePerGas, { required: true, pattern: FLOAT_REGEX, min: 0 })}
