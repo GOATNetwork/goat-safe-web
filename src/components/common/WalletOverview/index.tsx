@@ -1,3 +1,4 @@
+import type { BigNumber } from 'ethers'
 import Identicon from '@/components/common/Identicon'
 import { Box, Typography } from '@mui/material'
 import { Suspense } from 'react'
@@ -31,7 +32,7 @@ const WalletOverview = ({
   showBalance,
 }: {
   wallet: ConnectedWallet
-  balance?: string
+  balance?: string | BigNumber
   showBalance?: boolean
 }): ReactElement => {
   const walletChain = useAppSelector((state) => selectChainById(state, wallet.chainId))

@@ -6,7 +6,7 @@ import TxInfo from '@/components/transactions/TxInfo'
 import type { TransactionDetails } from '@/utils/transaction-guards'
 
 const ConfirmTxFlow = ({ txSummary, txDetails }: { txSummary: TransactionSummary; txDetails: TransactionDetails }) => {
-  const { text } = useTransactionType(txSummary)
+  const { text } = useTransactionType(txSummary, txDetails)
 
   return (
     <TxLayout

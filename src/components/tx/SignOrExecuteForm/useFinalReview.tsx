@@ -1,3 +1,4 @@
+import useWallet from '@/hooks/wallets/useWallet'
 import { SignatureIssues } from '@/components/transactions/SignatureIssues'
 import { useContext, useMemo, useRef, useState, useEffect } from 'react'
 import { Alert, Stack, TextField, Typography, Button, MenuItem } from '@mui/material'
@@ -17,6 +18,10 @@ import type { SignOrExecuteProps } from '.'
 
 export function useFinalReview(chainId: string, tx: SafeTransaction | undefined, props: SignOrExecuteProps) {
   const { safe, safeAddress } = useSafeInfo()
+  const wallet = useWallet()
+  const walletKey = JSON.stringify([wallet?.revision, wallet?.address, wallet?.label, wallet?.chainId])
+  const [accepted, setAccepted] = useState(walletKey)
+  const changed = accepted !== walletKey
   const { rebuilding } = useContext(SafeTxContext)
   const provider = useWeb3ReadOnly()
   const sdk = useSafeSDK()
@@ -31,6 +36,7 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
   const saved = expected && message ? readMessage(scope, expected) : undefined
   const payload = props.preimage ?? (saved || undefined)
   const identity = JSON.stringify([
+    walletKey,
     scope,
     version,
     safe.nonce,
@@ -81,7 +87,16 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
       state.storedOwners,
       state.quarantined.map(({ owner, reason }) => [owner, reason]),
     ])
-    return { snapshot, calls, hash: state.hash, preimage, identity, issues: state.quarantined }
+    return {
+      snapshot,
+      calls,
+      hash: state.hash,
+      preimage,
+      identity,
+      issues: state.quarantined,
+      policy: { owners: state.owners, threshold: state.threshold },
+      signers: Array.from(state.verified.signatures.keys()),
+    }
   }
   // Bind the result to all reviewed values, including mutable SDK objects.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,7 +104,7 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
   if (!enabled) return { content: null, blocked: false, validate: props.beforeSubmit }
   const current = result?.identity === identity ? result : undefined
   const validate = async () => {
-    if (!current || rebuilding || loading || error) throw new Error('Wait for the review to complete')
+    if (changed || !current || rebuilding || loading || error) throw new Error('Wait for the review to complete')
     const fresh = await inspect()
     if (active.current !== identity || fresh?.snapshot !== current.snapshot)
       throw new Error('Transaction changed. Please review again.')
@@ -103,6 +118,26 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
       <Typography variant="body2">
         GOAT 2345 · Safe {safeAddress} · Nonce {tx.data.nonce}
       </Typography>
+      {wallet && (
+        <Typography variant="body2">
+          Active wallet · {wallet.label} · {wallet.address} · Chain {wallet.chainId}
+        </Typography>
+      )}
+      {changed && (
+        <Alert severity="warning">
+          Wallet changed. Check the account and network before continuing.
+          {wallet?.chainId === chainId && (
+            <Button
+              onClick={() => {
+                setAccepted(walletKey)
+                setRetry((n) => n + 1)
+              }}
+            >
+              Review with this wallet
+            </Button>
+          )}
+        </Alert>
+      )}
       {message && (
         <>
           <Alert severity="warning">
@@ -155,7 +190,7 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
               <Typography>Message digest · {messageDigest(current.preimage)}</Typography>
             </>
           ) : (
-            <CallList calls={current.calls} safe={safeAddress} />
+            <CallList calls={current.calls} safe={safeAddress} policy={current.policy} />
           )}
           <details>
             <summary>Transaction parameters</summary>
@@ -167,5 +202,10 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
       )}
     </Stack>
   ) : null
-  return { content, blocked: !current || !!rebuilding || !!error || loading, validate }
+  return {
+    content,
+    progress: !error && !loading && !rebuilding ? current : undefined,
+    blocked: changed || !current || !!rebuilding || !!error || loading,
+    validate,
+  }
 }

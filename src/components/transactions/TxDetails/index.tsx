@@ -43,7 +43,7 @@ type TxDetailsProps = {
 }
 
 const TxDetailsBlock = ({ txSummary, txDetails }: TxDetailsProps): ReactElement => {
-  const isPending = useIsPending(txSummary.id)
+  const isPending = useIsPending(txSummary.id, txSummary.txStatus)
   const { safe, safeAddress } = useSafeInfo()
   const expired = isExpiredProposal(txSummary, safe.nonce)
   const isQueue = isTxQueued(txSummary.txStatus) && !expired

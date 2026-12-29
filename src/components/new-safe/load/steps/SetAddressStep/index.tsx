@@ -21,7 +21,7 @@ import { useMnemonicSafeName } from '@/hooks/useMnemonicName'
 import { useAddressResolver } from '@/hooks/useAddressResolver'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import AddressInput from '@/components/common/AddressInput'
-import React from 'react'
+import HydratedForm from '@/components/new-safe/HydratedForm'
 import useChainId from '@/hooks/useChainId'
 import { useCurrentChain } from '@/hooks/useChains'
 import { useAppSelector } from '@/store'
@@ -110,7 +110,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
 
   return (
     <FormProvider {...formMethods}>
-      <form onSubmit={onFormSubmit}>
+      <HydratedForm onSubmit={onFormSubmit}>
         <Box className={layoutCss.row}>
           <Grid container spacing={[3, 1]} mb={3} pr="40px">
             <Grid item xs={12} md>
@@ -174,7 +174,7 @@ const SetAddressStep = ({ data, onSubmit, onBack }: StepRenderProps<LoadSafeForm
             </Button>
           </Box>
         </Box>
-      </form>
+      </HydratedForm>
     </FormProvider>
   )
 }

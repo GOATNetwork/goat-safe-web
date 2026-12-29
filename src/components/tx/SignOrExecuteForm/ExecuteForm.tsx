@@ -22,6 +22,7 @@ import { asError } from '@/services/exceptions/utils'
 import css from './styles.module.css'
 import commonCss from '@/components/tx-flow/common/styles.module.css'
 import useIsSafeOwner from '@/hooks/useIsSafeOwner'
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
 import NonOwnerError from '@/components/tx/SignOrExecuteForm/NonOwnerError'
 
 export const ExecuteForm = ({
@@ -110,11 +111,14 @@ export const ExecuteForm = ({
   }
 
   const walletCanPay = useWalletCanPay({
-    gasLimit,
+    gasLimit: advancedParams.gasLimit,
     maxFeePerGas: advancedParams.maxFeePerGas,
     maxPriorityFeePerGas: advancedParams.maxPriorityFeePerGas,
   })
 
+  const feeMissing =
+    currentChain?.chainId === GOAT_MAINNET_CHAIN_ID &&
+    (!advancedParams.maxFeePerGas || !advancedParams.maxPriorityFeePerGas || !advancedParams.gasLimit)
   const cannotPropose = !isOwner && !onlyExecute
   const submitDisabled =
     !safeTx ||
@@ -122,6 +126,7 @@ export const ExecuteForm = ({
     disableSubmit ||
     isExecutionLoop ||
     cannotPropose ||
+    feeMissing ||
     !walletCanPay ||
     !execution ||
     gasLimitLoading ||
@@ -140,6 +145,9 @@ export const ExecuteForm = ({
             gasLimitError={gasLimitError}
           />
         </div>
+        {feeMissing && (
+          <Box role="status">Waiting for a network fee. Retry or enter the fee in Advanced parameters.</Box>
+        )}
         {execution && (
           <Box my={2} sx={{ overflowWrap: 'anywhere' }}>
             <strong>Signatures used for execution ({execution.signers.length})</strong>

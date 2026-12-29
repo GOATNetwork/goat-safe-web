@@ -1,54 +1,63 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Pagination, Alert, Box, Stack, Typography } from '@mui/material'
-import { BigNumber, constants, utils } from 'ethers'
+import { type BigNumber, Contract, constants, utils } from 'ethers'
 import type { Call } from '@/services/tx/batch/calls'
 import type { DraftCall } from '@/services/tx/batch/builder'
 
-const known = new utils.Interface([
-  'function transfer(address recipient,uint256 amount)',
-  'function transferFrom(address sender,address recipient,uint256 amount)',
-  'function approve(address spender,uint256 amount)',
-  'function increaseAllowance(address spender,uint256 amount)',
-  'function setApprovalForAll(address operator,bool approved)',
-  'function addOwnerWithThreshold(address owner,uint256 threshold)',
-  'function removeOwner(address previous,address owner,uint256 threshold)',
-  'function swapOwner(address previous,address oldOwner,address newOwner)',
-  'function changeThreshold(uint256 threshold)',
-  'function enableModule(address module)',
-  'function disableModule(address previous,address module)',
-  'function setGuard(address guard)',
-  'function setFallbackHandler(address handler)',
-  'function changeMasterCopy(address singleton)',
-])
-const describe = (c: Call, safe: string) => {
-  const warnings: string[] = []
-  if (c.to.toLowerCase() === safe.toLowerCase())
-    warnings.push('Safe self-call. Check changes to ownership, threshold, modules and security settings.')
-  let description = c.data === '0x' ? 'Native call' : 'Unverified raw call · ' + c.data.slice(0, 10)
-  let transfer: BigNumber | undefined
-  try {
-    const { name, args, functionFragment } = known.parseTransaction({ data: c.data })
-    if (known.encodeFunctionData(functionFragment, args) === c.data) {
-      description =
-        name + '(' + functionFragment.inputs.map((p, i) => p.name + ' = ' + String(args[i])).join(', ') + ')'
-      if (name === 'transfer') transfer = BigNumber.from(args[1])
-      if (name === 'setApprovalForAll' && args[1]) warnings.push('Grants access to all assets in this collection.')
-      if (name === 'approve' || name === 'increaseAllowance')
-        warnings.push(args[1].eq(constants.MaxUint256) ? 'Unlimited approval' : 'Review token allowance and spender.')
-    }
-  } catch {
-    /* Unknown selectors stay visible as raw bytes. */
-  }
-  return { warnings, description, transfer }
+import { describeCalls, type OwnerState } from '@/services/tx/callReview'
+import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import useAsync from '@/hooks/useAsync'
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
+
+// Metadata is an optional hint. Never count it as evidence of token identity.
+function TokenAmount({ address, value }: { address: string; value: BigNumber }) {
+  const provider = useWeb3ReadOnly()
+  const [metadata] = useAsync(async () => {
+    if (!provider || String((await provider.getNetwork()).chainId) !== GOAT_MAINNET_CHAIN_ID) return
+    const token = new Contract(
+      address,
+      [
+        'function decimals() view returns (uint8)',
+        'function symbol() view returns (string)',
+        'function supportsInterface(bytes4) view returns (bool)',
+      ],
+      provider,
+    )
+    const [decimals, symbol, nft] = await Promise.all([
+      token.decimals(),
+      token.symbol(),
+      token.supportsInterface('0x80ac58cd').catch(() => false),
+    ])
+    if (
+      nft ||
+      !Number.isInteger(decimals) ||
+      decimals < 0 ||
+      decimals > 255 ||
+      typeof symbol !== 'string' ||
+      !/^[a-z0-9._-]{1,24}$/i.test(symbol)
+    )
+      return
+    return { address, provider, decimals, symbol }
+  }, [address, provider])
+  return (
+    <Typography variant="body2">
+      {metadata?.address === address && metadata.provider === provider
+        ? 'Contract reports ' + utils.formatUnits(value, metadata.decimals) + ' ' + metadata.symbol + ' · '
+        : 'Token precision unverified · '}
+      {value.toString()} base units if fungible
+    </Typography>
+  )
 }
 
 export const CallList = ({
   calls,
   safe,
   controls,
+  policy,
 }: {
   calls: (Call | DraftCall)[]
   safe: string
+  policy?: OwnerState
   controls?: (i: number) => ReactNode
 }) => {
   const [page, setPage] = useState(1)
@@ -59,9 +68,10 @@ export const CallList = ({
     const seen = new Set<string>()
     const totals = new Map<string, BigNumber>()
     let total = constants.Zero
-    const rows = calls.map((c) => {
+    const descriptions = describeCalls(calls, safe, policy)
+    const rows = calls.map((c, i) => {
       total = total.add(c.value)
-      const row = describe(c, safe)
+      const row = descriptions[i]
       const key = [c.to, c.value, c.data].join(':')
       if (seen.has(key)) row.warnings.push('Repeated call. Check the order and amount.')
       seen.add(key)
@@ -69,7 +79,15 @@ export const CallList = ({
       return row
     })
     return { total, rows, totals }
-  }, [calls, safe])
+  }, [calls, safe, policy])
+  if (calls.length === 1 && calls[0].data === '0x' && total.gt(0) && !controls && !rows[0].warnings.length) {
+    return (
+      <Box sx={{ overflowWrap: 'anywhere' }}>
+        <Typography variant="h5">Send {utils.formatEther(total)} BTC</Typography>
+        <Typography>To {calls[0].to}</Typography>
+      </Box>
+    )
+  }
   return (
     <Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
       <Typography variant="h5">
@@ -110,6 +128,8 @@ export const CallList = ({
               {c.to}
             </Typography>
             <Typography variant="body2">{rows[i].description}</Typography>
+            {rows[i].tokenAmount && <TokenAmount key={c.to} address={c.to} value={rows[i].tokenAmount!} />}
+
             {'methodFragment' in c && c.methodFragment && (
               <Typography variant="body2">
                 Declared ABI (unverified) · {c.methodFragment.name} {JSON.stringify(c.inputValues)}

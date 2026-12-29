@@ -150,6 +150,8 @@ const NetworkSelector = (props: { onChainSelect?: () => void }): ReactElement =>
     [getNetworkLink, props.onChainSelect, handleDeleteChain],
   )
 
+  if (!ALLOW_CUSTOM_CHAINS && configs.length === 1 && !customChains.length && configs[0].chainId === chainId)
+    return <ChainIndicator chainId={chainId} inline />
   return configs.length ? (
     <Select
       value={chainId}

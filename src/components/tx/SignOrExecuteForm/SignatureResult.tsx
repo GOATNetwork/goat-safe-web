@@ -18,6 +18,15 @@ export const SignatureResult = ({ result }: { result: SignatureSubmission }) => 
   return (
     <Stack spacing={2} p={3} sx={{ overflowWrap: 'anywhere' }}>
       <Typography variant="h4">{pending ? 'Waiting for on-chain approval' : 'Transaction signatures'}</Typography>
+      {result.mode === 'onchain_approve_pending' && (
+        <Alert severity="info">
+          On-chain approval costs gas and is public. Share the transaction data privately too. An approval hash alone
+          cannot restore the transaction.
+        </Alert>
+      )}
+      {result.mode === 'offchain_signed' && result.persisted && (
+        <Typography>Signed on this device. The transaction has not been executed.</Typography>
+      )}
       {result.draftRetained && (
         <Alert severity="info">Draft retained. Check the latest version before clearing it.</Alert>
       )}

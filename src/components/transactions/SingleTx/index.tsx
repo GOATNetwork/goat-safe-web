@@ -122,7 +122,12 @@ const LoadedSingleTx = ({ safe, safeAddress }: Pick<ReturnType<typeof useSafeInf
           <SignedFiles />
         </>
       )
-    if (link && link.encoded === encoded && link.safeAddress === safeAddress) {
+    if (
+      link &&
+      link.encoded === encoded &&
+      link.safeAddress === safeAddress &&
+      link.file.scope.chainId === safe.chainId
+    ) {
       const close = () => {
         const query: typeof router.query = { ...router.query, id: 'multisig_' + safeAddress + '_' + link.file.hash }
         delete query.tx
@@ -130,7 +135,7 @@ const LoadedSingleTx = ({ safe, safeAddress }: Pick<ReturnType<typeof useSafeInf
       }
       return (
         <SignedFileDialog
-          key={link.file.hash}
+          key={link.encoded}
           initial={[{ name: 'Smart Link', text: link.file.text }]}
           expectedHash={link.file.hash}
           close={close}

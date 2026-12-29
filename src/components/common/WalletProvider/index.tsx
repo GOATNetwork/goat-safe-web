@@ -1,3 +1,4 @@
+import { trackWallet } from '@/hooks/wallets/session'
 import { createContext, type ReactElement, type ReactNode, useEffect, useState } from 'react'
 import useOnboard, { type ConnectedWallet, getConnectedWallet } from '@/hooks/wallets/useOnboard'
 
@@ -13,7 +14,7 @@ const WalletProvider = ({ children }: { children: ReactNode }): ReactElement => 
 
     const walletSubscription = onboard.state.select('wallets').subscribe((wallets) => {
       const newWallet = getConnectedWallet(wallets)
-      setWallet(newWallet)
+      setWallet(trackWallet(onboard, newWallet))
     })
 
     return () => {

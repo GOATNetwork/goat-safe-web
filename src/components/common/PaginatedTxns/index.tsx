@@ -1,3 +1,7 @@
+import useWallet from '@/hooks/wallets/useWallet'
+import useChainId from '@/hooks/useChainId'
+import useSafeAddress from '@/hooks/useSafeAddress'
+import { sameAddress } from '@/utils/addresses'
 import { type ReactElement, useEffect, useState } from 'react'
 import { Box } from '@mui/material'
 import TxList from '@/components/transactions/TxList'
@@ -11,7 +15,12 @@ import { useHasPendingTxs } from '@/hooks/usePendingTxs'
 import useSafeInfo from '@/hooks/useSafeInfo'
 
 const NoQueuedTxns = () => {
-  return <PagePlaceholder img={<NoTransactionsIcon />} text="Queued transactions will appear here" />
+  return (
+    <PagePlaceholder
+      img={<NoTransactionsIcon />}
+      text="No proposals saved on this device. Open the sender’s trusted Smart Link or import a .signed.json file above. You do not need to recreate the transaction."
+    />
+  )
 }
 
 const TxPage = ({
@@ -23,12 +32,24 @@ const TxPage = ({
   const { data, error, loading } = useTxns()
   const isQueue = useTxns === useTxQueue
   const hasPending = useHasPendingTxs()
+  const wallet = useWallet()
+  const chainId = useChainId()
+  const routeAddress = useSafeAddress()
+  const { safe, safeAddress, safeLoaded, safeLoading, safeError } = useSafeInfo()
+  const aligned =
+    safeLoaded &&
+    !safeLoading &&
+    !safeError &&
+    chainId === safe.chainId &&
+    !!routeAddress &&
+    sameAddress(safeAddress, routeAddress) &&
+    (!wallet || wallet.chainId === chainId)
 
   return (
     <>
       {data && data.length > 0 && <TxList items={data} />}
 
-      {isQueue && data?.length === 0 && !hasPending && <NoQueuedTxns />}
+      {isQueue && !loading && !error && aligned && data?.length === 0 && !hasPending && <NoQueuedTxns />}
 
       {error && <ErrorMessage>Error loading transactions</ErrorMessage>}
 

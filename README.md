@@ -87,3 +87,11 @@ yarn build
 # Preview static ./out bundle locally on http://localhost:8080
 yarn serve
 ```
+
+### QA checks
+
+Run `yarn test --ci --watch=false` for the offline suite. Run `yarn test:gateway` separately to probe the two public token lists. A timeout, HTTP 429 or an empty list fails the live probe.
+
+After `yarn build`, use `yarn test:static` to test the exported site with Chromium. The runner requires Playwright Core and a matching headless Chromium. To keep QA tools outside the app dependency tree, install them in a separate directory and set `QA_PLAYWRIGHT_PATH` to the absolute path of its `node_modules/playwright-core`. Set `QA_CHROMIUM` to the browser executable if it is outside the Playwright cache. The browser uses a fresh context with requests intercepted locally.
+
+For the optional three-browser handoff test, build the default GOAT configuration, install Anvil and set the same Chromium variables. Run `GOAT_QA_EXPORT=1 GOAT_BATCH_TEST_CODE=rpc TZ=CET yarn jest --runInBand --runTestsByPath src/services/tx/batch/evm.test.ts`. The fixture verifies deployed bytecode from the public RPC. Browser calls are restricted to reads on the isolated local Anvil instance. The three profiles use test signatures created by the fixture.

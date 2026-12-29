@@ -1,3 +1,4 @@
+import { shortenAddress } from '@/utils/formatters'
 import WalletBalance from '@/components/common/WalletBalance'
 import { WalletIdenticon } from '@/components/common/WalletOverview'
 import { type BigNumber } from 'ethers'
@@ -19,12 +20,22 @@ type WalletInfoProps = {
   currentChainId: ReturnType<typeof useChainId>
   onboard: ReturnType<typeof useOnboard>
   addressBook: ReturnType<typeof useAddressBook>
+  retryBalance?: () => void
   handleClose: () => void
 }
 
-export const WalletInfo = ({ wallet, balance, currentChainId, onboard, addressBook, handleClose }: WalletInfoProps) => {
+export const WalletInfo = ({
+  wallet,
+  balance,
+  currentChainId,
+  onboard,
+  addressBook,
+  handleClose,
+  retryBalance,
+}: WalletInfoProps) => {
   const chainInfo = useAppSelector((state) => selectChainById(state, wallet.chainId))
   const prefix = chainInfo?.shortName
+  const others = onboard?.state?.get().wallets.slice(1) ?? []
 
   const handleSwitchWallet = () => {
     if (onboard) {
@@ -65,17 +76,33 @@ export const WalletInfo = ({ wallet, balance, currentChainId, onboard, addressBo
       <Box className={css.rowContainer}>
         <Box className={css.row}>
           <Typography variant="body2" color="primary.light">
-            Wallet
+            Active wallet
           </Typography>
           <Typography variant="body2">{wallet.label}</Typography>
         </Box>
 
+        {others.map(({ label, accounts }) => (
+          <Typography key={label} variant="caption">
+            Also connected · {label} {accounts[0] && shortenAddress(accounts[0].address)}
+          </Typography>
+        ))}
+        {!!others.length && (
+          <Typography variant="caption">
+            Checkmarks in the wallet picker show connected wallets. Only the active wallet signs. Disconnecting may
+            activate another wallet.
+          </Typography>
+        )}
         <Box className={css.row}>
           <Typography variant="body2" color="primary.light">
             Balance
           </Typography>
           <Typography variant="body2" textAlign="right">
             <WalletBalance balance={balance} />
+            {retryBalance && (
+              <Button size="small" onClick={retryBalance}>
+                Retry
+              </Button>
+            )}
 
             {currentChainId !== chainInfo?.chainId && (
               <>

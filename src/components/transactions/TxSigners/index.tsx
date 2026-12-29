@@ -116,7 +116,7 @@ type TxSignersProps = {
 export const TxSigners = ({ txDetails, txSummary }: TxSignersProps): ReactElement | null => {
   const { detailedExecutionInfo, txInfo, txId } = txDetails
   const [hideConfirmations, setHideConfirmations] = useState<boolean>(shouldHideConfirmations(detailedExecutionInfo))
-  const isPending = useIsPending(txId)
+  const isPending = useIsPending(txId, txDetails.txStatus)
   const txStatus = useTransactionStatus(txSummary)
   const wallet = useWallet()
   const { safe } = useSafeInfo()
@@ -137,7 +137,10 @@ export const TxSigners = ({ txDetails, txSummary }: TxSignersProps): ReactElemen
   const canExecute = wallet?.address ? isExecutable(txSummary, wallet.address, safe) : false
   const confirmationsNeeded = confirmationsRequired - confirmations.length
   const isConfirmed = confirmationsNeeded <= 0 || canExecute || executor
-  const isExecuted = Boolean(executor || txDetails.executedAt || txDetails.txStatus === TransactionStatus.SUCCESS)
+  const unsuccessful =
+    txDetails.txStatus === TransactionStatus.FAILED || txDetails.txStatus === TransactionStatus.CANCELLED
+  const isExecuted =
+    !unsuccessful && Boolean(executor || txDetails.executedAt || txDetails.txStatus === TransactionStatus.SUCCESS)
   const showConfirmationCount = confirmationsRequired > 0 && !executor
 
   return (
@@ -206,7 +209,15 @@ export const TxSigners = ({ txDetails, txSummary }: TxSignersProps): ReactElemen
             {isExecuted ? <Check /> : <MissingConfirmation />}
           </StyledListItemIcon>
           <ListItemText data-testid="tx-action-status" primaryTypographyProps={{ fontWeight: 700 }}>
-            {isExecuted ? 'Executed' : expired ? 'Nonce used' : isPending ? txStatus : 'Can be executed'}
+            {isExecuted
+              ? 'Executed'
+              : unsuccessful
+              ? txStatus
+              : expired
+              ? 'Nonce used'
+              : isPending
+              ? txStatus
+              : 'Can be executed'}
           </ListItemText>
         </ListItem>
       </List>

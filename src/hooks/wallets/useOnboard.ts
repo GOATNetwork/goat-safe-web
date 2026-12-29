@@ -14,6 +14,7 @@ import { isWalletUnlocked } from '@/utils/wallets'
 const WALLETCONNECT = 'WalletConnect'
 
 export type ConnectedWallet = {
+  revision?: number
   label: string
   chainId: string
   address: string
@@ -130,18 +131,8 @@ export const connectWallet = async (
 }
 
 export const switchWallet = async (onboard: OnboardAPI) => {
-  const oldWalletLabel = getConnectedWallet(onboard.state.get().wallets)?.label
-  const newWallets = await connectWallet(onboard)
-  const newWalletLabel = newWallets ? getConnectedWallet(newWallets)?.label : undefined
-
-  // If the wallet actually changed we disconnect the old connected wallet.
-  if (!newWalletLabel || oldWalletLabel) {
-    return
-  }
-
-  if (newWalletLabel !== oldWalletLabel && oldWalletLabel) {
-    await onboard.disconnectWallet({ label: oldWalletLabel })
-  }
+  // Keep the previous connection available if selection is cancelled.
+  await connectWallet(onboard)
 }
 
 const lastWalletStorage = localItem<string>('lastWallet')

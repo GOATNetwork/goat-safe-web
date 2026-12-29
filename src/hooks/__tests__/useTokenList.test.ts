@@ -73,4 +73,19 @@ describe('useTokenList', () => {
       expect(mockLogError).not.toHaveBeenCalled()
     })
   })
+  test.each(['429', '503', 'timeout', 'invalid JSON'])('does not publish an unavailable list (%s)', async (reason) => {
+    const mock = global.fetch as jest.Mock
+    if (reason === 'timeout') mock.mockRejectedValueOnce(new Error('timeout'))
+    else if (reason === 'invalid JSON')
+      mock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError('malformed')
+        },
+      })
+    else mock.mockResolvedValueOnce({ ok: false, text: async () => reason })
+    const { result } = renderHook(() => useTokenList('https://fixture.invalid/list', true))
+    await waitFor(() => expect(mockLogError).toHaveBeenCalledTimes(1))
+    expect(result.current).toBeUndefined()
+  })
 })

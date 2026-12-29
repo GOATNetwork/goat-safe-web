@@ -49,7 +49,7 @@ const GasLimitInput = ({ recommendedGasLimit }: { recommendedGasLimit?: string }
           shrink: currentGasLimit !== undefined,
         }}
         required
-        {...register(AdvancedField.gasLimit, { required: true, min: BASE_TX_GAS })}
+        {...register(AdvancedField.gasLimit, { required: true, min: BASE_TX_GAS, pattern: /^\d+$/ })}
       />
     </FormControl>
   )

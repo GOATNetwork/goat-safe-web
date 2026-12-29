@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import { shortenAddress } from '@/utils/formatters'
 import { FileHandoff, type Attachment } from './FileHandoff'
 import { SignatureIssues } from './SignatureIssues'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -39,6 +41,45 @@ import { asError } from '@/services/exceptions/utils'
 
 type Preview = Awaited<ReturnType<typeof prepareSignedFile>>
 
+export function shareMethod(length: number) {
+  if (!length || length > 8192) return 'file'
+  return length <= 2000 ? 'link' : 'long'
+}
+
+function SignerProgress({ preview }: { preview: Preview }) {
+  const { verified, owners, threshold, nonce } = preview
+  const signed = Array.from(verified.signatures.keys()).sort()
+  const candidates = owners.filter((owner) => !verified.signatures.has(owner.toLowerCase()))
+  const missing = Math.max(0, threshold - signed.length)
+  return (
+    <Stack spacing={0.5} sx={{ overflowWrap: 'anywhere' }}>
+      <Typography fontWeight="bold">
+        {signed.length} of {threshold} verified signatures ·{' '}
+        {missing ? missing + ' still needed' : 'Threshold reached · awaiting execution'}
+      </Typography>
+      {verified.data.nonce > nonce && (
+        <Alert severity="info">
+          Wait for nonce {verified.data.nonce}. The current Safe nonce is {nonce}.
+        </Alert>
+      )}
+      <Typography variant="body2">Signed · {signed.map((owner) => shortenAddress(owner)).join(', ')}</Typography>
+      {missing > 0 && (
+        <Typography variant="body2">
+          Request {missing} more from · {candidates.map((owner) => shortenAddress(owner)).join(', ')}
+        </Typography>
+      )}
+      <details>
+        <summary>Full owner addresses</summary>
+        {owners.map((owner) => (
+          <Typography variant="body2" key={owner}>
+            {verified.signatures.has(owner.toLowerCase()) ? 'Verified' : 'Available'} · {utils.getAddress(owner)}
+          </Typography>
+        ))}
+      </details>
+    </Stack>
+  )
+}
+
 const ExportActions = ({ preview }: { preview: Preview }) => {
   const [notice, setNotice] = useState('')
   const [manualCopy, setManualCopy] = useState('')
@@ -54,6 +95,7 @@ const ExportActions = ({ preview }: { preview: Preview }) => {
         data: preview.verified.data,
         signatures: preview.verified.signatures,
       } as SafeTransaction)
+  const sharing = shareMethod(url.length)
   const instructions =
     'GOAT Mainnet (2345) | Safe ' +
     safe +
@@ -109,32 +151,40 @@ const ExportActions = ({ preview }: { preview: Preview }) => {
   }
   return (
     <Stack spacing={1}>
-      <Alert severity="warning">
-        This file includes signatures and transaction data. Anyone with enough signatures may execute it.
-      </Alert>
-      <Typography>
-        Send it to the other owners. Open Queue → Import signed files on the receiving device. Signatures do not sync
-        automatically.
+      <Typography variant="body2">
+        Send the same snapshot privately to several owners in parallel or pass the latest copy on. Each signer returns
+        an updated copy. Other browsers and old links do not update automatically.
       </Typography>
-      {file && canShareFile(file) && (
-        <Button variant="contained" onClick={share}>
-          Share signed file
-        </Button>
-      )}
-      <Button variant="outlined" onClick={download}>
-        Download signed JSON
-      </Button>
-      <Button onClick={() => copy(preview.text)}>Copy signed JSON</Button>
-      <Button onClick={() => copy(instructions)}>Copy instructions</Button>
-      {url && url.length <= 8192 && (
-        <Button variant={url.length <= 2000 ? 'outlined' : 'text'} onClick={() => copy(url)}>
+      <Alert severity="warning">
+        Anyone with enough signatures can execute. Deleting a file or link cannot revoke a signature.
+        {sharing !== 'file' &&
+          ' Links contain transaction data and signatures and may appear in history and server logs.'}
+      </Alert>
+      {sharing === 'link' ? (
+        <Button variant="contained" onClick={() => copy(url)}>
           Copy Smart Link
         </Button>
+      ) : (
+        <Button variant="contained" onClick={download}>
+          Download signed JSON
+        </Button>
       )}
-      {url.length > 2000 && <Alert severity="warning">This link may be truncated. Send the signed file instead.</Alert>}
-      <Typography variant="body2">
-        Deleting a file cannot revoke a signature. Check the recipient before sharing.
-      </Typography>
+      {sharing === 'long' && (
+        <Alert severity="warning">This link may be truncated. Send the signed file instead.</Alert>
+      )}
+      {sharing === 'file' && (
+        <Typography variant="body2">Use a file or JSON for messages and oversized links.</Typography>
+      )}
+      <details>
+        <summary>More sharing options</summary>
+        <Stack>
+          {file && canShareFile(file) && <Button onClick={share}>Share signed file</Button>}
+          {sharing === 'link' && <Button onClick={download}>Download signed JSON</Button>}
+          {sharing === 'long' && <Button onClick={() => copy(url)}>Copy long Smart Link</Button>}
+          <Button onClick={() => copy(preview.text)}>Copy signed JSON</Button>
+          <Button onClick={() => copy(instructions)}>Copy instructions</Button>
+        </Stack>
+      </details>
       {notice && <Typography role="status">{notice}</Typography>}
       {manualCopy && (
         <TextField
@@ -170,53 +220,46 @@ export const SignedFileActions = ({ tx, hash }: { tx: SafeTransaction; hash: str
         {problem?.message || 'Check signatures before sharing.'}
       </Alert>
     )
-  const { verified, threshold, owners, quarantined } = result.preview
-  const missing = Math.max(0, threshold - verified.signatures.size)
+  const preview = result.preview
+  if (
+    preview.scope.chainId !== chainId ||
+    preview.scope.safeAddress !== safeAddress ||
+    preview.hash.toLowerCase() !== hash.toLowerCase()
+  )
+    return null
   return (
     <>
       <Typography>
-        {verified.signatures.size} of {threshold} verified signatures · {missing} still needed
+        GOAT {chainId} · Safe {safeAddress} · Nonce {preview.verified.data.nonce}
       </Typography>
-      <SignatureIssues issues={quarantined} />
-      <Typography>
-        {missing
-          ? 'Send the updated file to the other owners and ask them to return their signed copies.'
-          : 'Review and execute from the queue or send this file to the executor.'}{' '}
-        This queue does not sync automatically.
-      </Typography>
-      {missing > 0 && (
-        <Typography variant="body2">
-          Owners without a verified signature:{' '}
-          {owners
-            .filter((owner) => !verified.signatures.has(owner))
-            .map((owner) => utils.getAddress(owner))
-            .join(', ')}
-        </Typography>
+      <SignerProgress preview={preview} />
+      <SignatureIssues issues={preview.quarantined} />
+      {preview.verified.signatures.size >= preview.threshold && (
+        <Typography>Review and execute in the queue or share with your executor.</Typography>
       )}
-      <ExportActions preview={result.preview} />
+      {preview.calls.length === 1 && !preview.preimage ? (
+        <CallList safe={safeAddress} calls={preview.calls} />
+      ) : (
+        <details>
+          <summary>Review {preview.preimage ? 'message' : preview.calls.length + ' calls'}</summary>
+          <PreviewDetails preview={preview} />
+        </details>
+      )}
+      <ExportActions preview={preview} />
     </>
   )
 }
 
 const PreviewDetails = ({ preview }: { preview: Preview }) => {
-  const { verified, hash, calls, threshold } = preview
+  const { verified, hash, calls } = preview
   const data = verified.data
   return (
     <Stack spacing={1} sx={{ overflowWrap: 'anywhere' }}>
       <Typography>
-        <strong>
-          {verified.signatures.size} of {threshold} signatures
-        </strong>{' '}
-        · Nonce {data.nonce} · {calls.length} calls
+        Nonce {data.nonce} · {calls.length} calls
       </Typography>
+      <SignerProgress preview={preview} />
       <Typography variant="body2">Safe transaction hash {hash}</Typography>
-      {Array.from(verified.signatures.keys())
-        .sort()
-        .map((signer) => (
-          <Typography variant="body2" key={signer}>
-            {signer}
-          </Typography>
-        ))}
       <details>
         <summary>Transaction and gas parameters</summary>
         <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(data, null, 2)}</pre>
@@ -224,7 +267,11 @@ const PreviewDetails = ({ preview }: { preview: Preview }) => {
       {preview.preimage ? (
         <Alert severity="warning">This file includes the original message. {JSON.stringify(preview.preimage)}</Alert>
       ) : (
-        <CallList safe={preview.scope.safeAddress} calls={calls} />
+        <CallList
+          safe={preview.scope.safeAddress}
+          calls={calls}
+          policy={{ owners: preview.owners, threshold: preview.threshold }}
+        />
       )}
     </Stack>
   )
@@ -287,7 +334,7 @@ export function WelcomeSignedFiles() {
     const transfer = { files, address, expires: Date.now() + 60000 }
     handoff.current = transfer
     window.setTimeout(() => {
-      if (handoff.current === transfer) handoff.current = undefined
+      if (handoff.current === transfer) handoff.current = { ...transfer, files: [] }
     }, 60000)
     try {
       const opened = await router.push({ pathname: AppRoutes.transactions.queue, query: { safe: 'goat:' + address } })
@@ -351,7 +398,11 @@ function ImportGroup({
   close,
   nonceConflict,
   remove,
+  footer,
+  reading,
 }: {
+  footer?: HTMLDivElement | null
+  reading: boolean
   items: { file: Attachment; parsed: Parsed }[]
   scope: Preview['scope']
   close: () => void
@@ -408,6 +459,7 @@ function ImportGroup({
         fresh.text !== preview.text ||
         fresh.nonce !== preview.nonce ||
         fresh.threshold !== preview.threshold ||
+        JSON.stringify(fresh.owners) !== JSON.stringify(preview.owners) ||
         JSON.stringify(fresh.localIssues) !== JSON.stringify(preview.localIssues) ||
         errors.size !== result?.errors.size
       )
@@ -431,6 +483,15 @@ function ImportGroup({
     }
   }
   const included = new Set(result?.localOwners ?? [])
+  const confirm = (
+    <Button
+      variant="contained"
+      disabled={reading || !preview || loading || busy || !!error || done === items}
+      onClick={commit}
+    >
+      {footer === undefined ? 'Review & import this group' : 'Review & import signatures'}
+    </Button>
+  )
   return (
     <Stack spacing={1.5} sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
       {nonceConflict && (
@@ -438,28 +499,43 @@ function ImportGroup({
           Different transactions use this nonce. Verify the hash and choose the intended transaction.
         </Alert>
       )}
-      {items.map(({ file, parsed }, i) => {
-        const signers = Array.from(parsed.tx.signatures.keys())
-        const failed = result?.errors.get(file)
-        const duplicates = signers.filter((s) => included.has(s)).length
-        if (!failed) signers.forEach((s) => included.add(s))
-        return (
-          <Box key={i}>
-            <Typography variant="body2">
-              {file.name} ·{' '}
-              {failed
-                ? 'Excluded'
-                : preview
-                ? signers.length - duplicates + ' new, ' + duplicates + ' repeated'
-                : 'Unverified'}
-            </Typography>
-            {failed && <Alert severity="error">{failed}</Alert>}
-            <Button size="small" disabled={busy} onClick={() => remove(file)}>
-              Remove file {i + 1}
-            </Button>
-          </Box>
-        )
-      })}
+      {preview && (
+        <>
+          <SignatureIssues issues={preview.localIssues} />
+          <PreviewDetails preview={preview} />
+          <Typography variant="body2">Previously verified · {result?.localOwners.length}</Typography>
+        </>
+      )}
+      {!!result?.errors.size && (
+        <Alert severity="warning">
+          {result.errors.size} file(s) excluded. Only the verified signatures shown above can be imported.
+        </Alert>
+      )}
+      <details open={!!result?.errors.size}>
+        <summary>Files and duplicate signatures ({items.length})</summary>
+        {items.map(({ file, parsed }, i) => {
+          const signers = Array.from(parsed.tx.signatures.keys())
+          const failed = result?.errors.get(file)
+          const duplicates = signers.filter((s) => included.has(s)).length
+          if (!failed) signers.forEach((s) => included.add(s))
+          return (
+            <Box key={i}>
+              <Typography variant="body2">
+                {file.name} ·{' '}
+                {failed
+                  ? 'Excluded'
+                  : preview
+                  ? signers.length - duplicates + ' new, ' + duplicates + ' repeated'
+                  : 'Unverified'}
+              </Typography>
+              {failed && <Alert severity="error">{failed}</Alert>}
+              <Button size="small" disabled={busy} onClick={() => remove(file)}>
+                Remove file {i + 1}
+              </Button>
+            </Box>
+          )
+        })}
+      </details>
       {!loading &&
         result?.items === items &&
         result.conflicts.map(({ owner, keep, options }) => (
@@ -489,16 +565,7 @@ function ImportGroup({
       {error && <Alert severity="error">{error}</Alert>}
       {loading ? (
         <Typography role="status">Checking transaction and signatures…</Typography>
-      ) : preview ? (
-        <>
-          <SignatureIssues issues={preview.localIssues} />
-          <PreviewDetails preview={preview} />
-          <Typography>
-            Previously verified · {result?.localOwners.length} · Still needed ·{' '}
-            {Math.max(0, preview.threshold - preview.verified.signatures.size)}
-          </Typography>
-        </>
-      ) : (
+      ) : preview ? null : (
         <>
           <Typography>Unverified preview · No signatures counted · {hash}</Typography>
           <CallList calls={items[0].parsed.calls} safe={safeAddress} />
@@ -517,9 +584,7 @@ function ImportGroup({
       {done === items && (
         <Alert severity="success">Verified signatures saved. Review remaining files separately.</Alert>
       )}
-      <Button variant="contained" disabled={!preview || loading || busy || !!error || done === items} onClick={commit}>
-        Review &amp; merge
-      </Button>
+      {footer === undefined ? confirm : footer && createPortal(confirm, footer)}
     </Stack>
   )
 }
@@ -542,6 +607,7 @@ export function SignedFileDialog({
   const provider = useWeb3ReadOnly()
   const scope = useMemo(() => ({ chainId, safeAddress }), [chainId, safeAddress])
   const [files, setFiles] = useState(initial)
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null)
   const [paste, setPaste] = useState('')
   const [busy, setBusy] = useState(false)
   const [checkAgain, retry] = useState(0)
@@ -583,7 +649,7 @@ export function SignedFileDialog({
   return (
     <Dialog open fullWidth onClose={close}>
       <DialogTitle>{tx ? 'Share signed file' : 'Import signed files'}</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
           <Typography>
             GOAT {chainId} · Safe {safeAddress}
@@ -602,56 +668,67 @@ export function SignedFileDialog({
                 preview && (
                   <>
                     <SignatureIssues issues={preview.quarantined} />
-                    <ExportActions preview={preview} />
                     <PreviewDetails preview={preview} />
+                    <ExportActions preview={preview} />
                   </>
                 )
               )}
             </>
           ) : (
             <>
-              <Stack
-                spacing={1}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  if (!busy) void add(Array.from(e.dataTransfer.files))
-                }}
-              >
-                <Typography>
-                  Choose or drop one or more files. Review each transaction separately. Importing does not sign or
-                  execute.
-                </Typography>
-                <Button component="label" variant="outlined" disabled={busy}>
-                  {files.length ? 'Add more files' : 'Choose signed files'}
-                  <input
-                    type="file"
-                    multiple
-                    hidden
-                    disabled={busy}
-                    onChange={(e) => {
-                      void add(Array.from(e.target.files ?? []))
-                      e.target.value = ''
-                    }}
-                  />
-                </Button>
-                <TextField
-                  label="Paste signed JSON"
-                  multiline
-                  maxRows={4}
-                  value={paste}
-                  onChange={(e) => setPaste(e.target.value)}
-                />
-                <Button
-                  disabled={busy || !paste.trim()}
-                  onClick={() => {
-                    setFiles([...files, { name: 'Pasted JSON', text: paste }])
-                    setPaste('')
+              <Typography>
+                Importing saves verified signatures on this device. Signing and execution are separate steps.
+              </Typography>
+              {groups.size > 1 && (
+                <Alert severity="info">
+                  Review and import each transaction separately. Check the full hash before confirming each group.
+                </Alert>
+              )}
+              <details key={groups.size ? 'more' : 'first'} open={!groups.size}>
+                <summary>{groups.size ? 'Add files or paste JSON' : 'Choose files or paste JSON'}</summary>
+                <Stack
+                  spacing={1}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    if (!busy) void add(Array.from(e.dataTransfer.files))
                   }}
                 >
-                  Add pasted JSON
-                </Button>
-              </Stack>
+                  <Typography>
+                    Choose or drop one or more files. Review each transaction separately. Importing does not sign or
+                    execute.
+                  </Typography>
+                  <Button component="label" variant="outlined" disabled={busy}>
+                    {files.length ? 'Add more files' : 'Choose signed files'}
+                    <input
+                      type="file"
+                      multiple
+                      hidden
+                      disabled={busy}
+                      onChange={(e) => {
+                        void add(Array.from(e.target.files ?? []))
+                        e.target.value = ''
+                      }}
+                    />
+                  </Button>
+                  <TextField
+                    label="Paste signed JSON"
+                    multiline
+                    maxRows={4}
+                    value={paste}
+                    onChange={(e) => setPaste(e.target.value)}
+                  />
+                  <Button
+                    disabled={busy || !paste.trim()}
+                    onClick={() => {
+                      setFiles([...files, { name: 'Pasted JSON', text: paste }])
+                      setPaste('')
+                    }}
+                  >
+                    Add pasted JSON
+                  </Button>
+                </Stack>
+              </details>
               {errors.map((file, i) => (
                 <Alert
                   key={i}
@@ -669,6 +746,8 @@ export function SignedFileDialog({
                 return (
                   <ImportGroup
                     key={hash}
+                    reading={busy}
+                    footer={groups.size === 1 ? footer : undefined}
                     scope={scope}
                     items={items}
                     nonceConflict={conflict}
@@ -684,8 +763,9 @@ export function SignedFileDialog({
           )}
         </Stack>
       </DialogContent>
-      <DialogActions>
-        <Button onClick={close}>Close</Button>
+      <DialogActions sx={{ flexShrink: 0, pb: 'max(8px, env(safe-area-inset-bottom))' }}>
+        <Button onClick={close}>{tx ? 'Close' : 'Cancel'}</Button>
+        {!tx && groups.size === 1 && <div ref={setFooter} data-testid="single-group-actions" />}
       </DialogActions>
     </Dialog>
   )
@@ -704,6 +784,7 @@ export const SignedFiles = ({
   const [initial, setInitial] = useState<Attachment[]>()
   const { safe, safeAddress } = useSafeInfo()
   const handoff = useContext(FileHandoff)
+  const [expired, setExpired] = useState(false)
   useEffect(() => {
     if (!receive || !handoff?.current || !safeAddress || !safe.chainId) return
     const pending = handoff.current
@@ -712,14 +793,21 @@ export const SignedFiles = ({
       pending.expires <= Date.now() ||
       safe.chainId !== GOAT_MAINNET_CHAIN_ID ||
       pending.address.toLowerCase() !== safeAddress.toLowerCase()
-    )
+    ) {
+      setExpired(true)
       return
+    }
     setInitial(pending.files)
     setOpen(true)
   }, [handoff, receive, safeAddress, safe.chainId])
   if (!safeAddress || safe.chainId !== GOAT_MAINNET_CHAIN_ID) return null
   return (
     <>
+      {expired && (
+        <Alert severity="warning" onClose={() => setExpired(false)}>
+          File transfer expired or the Safe changed. Check the Safe and import the files again.
+        </Alert>
+      )}
       <Button
         variant="outlined"
         size="small"

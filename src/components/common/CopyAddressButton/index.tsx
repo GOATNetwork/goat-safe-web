@@ -17,6 +17,7 @@ const CopyAddressButton = ({
   children?: ReactNode
   trusted?: boolean
 }): ReactElement => {
+  const label = copyPrefix && prefix ? 'address with ' + prefix + ' prefix' : '0x address'
   const addressText = copyPrefix && prefix ? `${prefix}:${address}` : address
 
   const checksummedAddress = checksumAddress(address)
@@ -38,7 +39,13 @@ const CopyAddressButton = ({
   )
 
   return (
-    <CopyButton text={addressText} dialogContent={dialogContent}>
+    <CopyButton
+      key={addressText}
+      text={addressText}
+      initialToolTipText={'Copy ' + label}
+      copiedText={'Copied ' + label}
+      dialogContent={dialogContent}
+    >
       {children}
     </CopyButton>
   )

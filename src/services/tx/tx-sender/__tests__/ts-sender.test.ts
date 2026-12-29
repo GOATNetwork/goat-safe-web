@@ -378,9 +378,9 @@ describe('txSender', () => {
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', safeAddress)
 
       expect(executionSender.sendExecution).toHaveBeenCalled()
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId, safeAddress, chainId: '5' })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
-      expect(txEvents.txDispatch).not.toHaveBeenCalledWith('PROCESSED', { txId, safeAddress })
+      expect(txEvents.txDispatch).not.toHaveBeenCalledWith('PROCESSED', expect.objectContaining({ txId, safeAddress }))
     })
 
     it('should fail executing a tx', async () => {
@@ -399,7 +399,12 @@ describe('txSender', () => {
       await expect(dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', safeAddress)).rejects.toThrow('error')
 
       expect(executionSender.sendExecution).toHaveBeenCalled()
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('FAILED', { txId, error: new Error('error') })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('FAILED', {
+        txId,
+        safeAddress,
+        chainId: '5',
+        error: new Error('error'),
+      })
     })
 
     it('should revert a tx', async () => {
@@ -424,10 +429,12 @@ describe('txSender', () => {
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
       expect(executionSender.sendExecution).toHaveBeenCalled()
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId, safeAddress: '0x123', chainId: '5' })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
       expect(txEvents.txDispatch).toHaveBeenCalledWith('REVERTED', {
         txId,
+        safeAddress: '0x123',
+        chainId: '5',
         error: new Error('Transaction reverted by EVM'),
       })
     })
@@ -456,12 +463,14 @@ describe('txSender', () => {
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
       expect(executionSender.sendExecution).toHaveBeenCalled()
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId, safeAddress: '0x123', chainId: '5' })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
 
       await waitFor(() =>
         expect(txEvents.txDispatch).toHaveBeenCalledWith('FAILED', {
           txId: 'tx_id_123',
+          safeAddress: '0x123',
+          chainId: '5',
           error: new Error('Transaction cancelled'),
         }),
       )
@@ -489,7 +498,7 @@ describe('txSender', () => {
       await dispatchTxExecution(safeTx, {}, txId, mockOnboard, '5', '0x123')
 
       expect(executionSender.sendExecution).toHaveBeenCalled()
-      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId })
+      expect(txEvents.txDispatch).toHaveBeenCalledWith('EXECUTING', { txId, safeAddress: '0x123', chainId: '5' })
       expect(txEvents.txDispatch).toHaveBeenCalledWith('PROCESSING', expect.objectContaining({ txId }))
       expect(txEvents.txDispatch).not.toHaveBeenCalledWith('FAILED')
     })

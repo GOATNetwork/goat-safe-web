@@ -3,7 +3,8 @@ import { Accordion, AccordionDetails, AccordionSummary, Skeleton, Typography, Li
 import type { ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { useCurrentChain } from '@/hooks/useChains'
-import { formatVisualAmount } from '@/utils/formatters'
+import { maximumFee } from '@/services/tx/networkFee'
+import { safeFormatUnits } from '@/utils/formatters'
 import { type AdvancedParameters } from '../AdvancedParams/types'
 import classnames from 'classnames'
 import css from './styles.module.css'
@@ -45,13 +46,13 @@ export const _GasParams = ({
 
   // Total gas cost
   const totalFee = !isLoading
-    ? formatVisualAmount(maxFeePerGas.mul(gasLimit), chain?.nativeCurrency.decimals)
+    ? safeFormatUnits(maximumFee(gasLimit, maxFeePerGas), chain?.nativeCurrency.decimals ?? 18)
     : '> 0.001'
 
   // Individual gas params
   const gasLimitString = gasLimit?.toString() || ''
-  const maxFeePerGasGwei = maxFeePerGas ? formatVisualAmount(maxFeePerGas) : ''
-  const maxPrioGasGwei = maxPriorityFeePerGas ? formatVisualAmount(maxPriorityFeePerGas) : ''
+  const maxFeePerGasGwei = maxFeePerGas ? safeFormatUnits(maxFeePerGas) : ''
+  const maxPrioGasGwei = maxPriorityFeePerGas ? safeFormatUnits(maxPriorityFeePerGas) : ''
 
   const onEditClick = (e: SyntheticEvent) => {
     e.preventDefault()
@@ -63,7 +64,7 @@ export const _GasParams = ({
       <AccordionSummary expandIcon={<ExpandMoreIcon />} className={accordionCss.accordion}>
         {isExecution ? (
           <Typography display="flex" alignItems="center" justifyContent="space-between" width={1}>
-            <span>Estimated fee </span>
+            <span>Maximum fee </span>
             {gasLimitError ? null : isLoading ? (
               <Skeleton variant="text" sx={{ display: 'inline-block', minWidth: '7em' }} />
             ) : (

@@ -8,7 +8,7 @@ import EthHashInfo from '@/components/common/EthHashInfo'
 import { useCurrentChain } from '@/hooks/useChains'
 import useGasPrice from '@/hooks/useGasPrice'
 import { useEstimateSafeCreationGas } from '@/components/new-safe/create/useEstimateSafeCreationGas'
-import { formatVisualAmount } from '@/utils/formatters'
+import { safeFormatUnits } from '@/utils/formatters'
 import type { StepRenderProps } from '@/components/new-safe/CardStepper/useCardStepper'
 import type { NewSafeFormData } from '@/components/new-safe/create'
 import css from '@/components/new-safe/create/steps/ReviewStep/styles.module.css'
@@ -20,7 +20,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import NetworkWarning from '@/components/new-safe/create/NetworkWarning'
 import useIsWrongChain from '@/hooks/useIsWrongChain'
 import ReviewRow from '@/components/new-safe/ReviewRow'
-import { BigNumber } from 'ethers'
+import { maximumFee } from '@/services/tx/networkFee'
 import { usePendingSafe } from '../StatusStep/usePendingSafe'
 import { type ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
 import { LATEST_SAFE_VERSION } from '@/config/constants'
@@ -39,7 +39,7 @@ export const NetworkFee = ({ totalFee, chain }: { totalFee: string; chain: Chain
     >
       <Typography variant="body1">
         <b>
-          &asymp; {totalFee} {chain?.nativeCurrency.symbol}
+          {totalFee} {chain?.nativeCurrency.symbol}
         </b>
       </Typography>
     </Box>
@@ -52,7 +52,7 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
   const chain = useCurrentChain()
   const wallet = useWallet()
   const provider = useWeb3()
-  const [gasPrice] = useGasPrice()
+  const [gasPrice, feeError] = useGasPrice()
   const saltNonce = useMemo(() => Date.now(), [])
   const [_, setPendingSafe] = usePendingSafe()
 
@@ -79,17 +79,9 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
   const walletCanPay = useWalletCanPay({ gasLimit, maxFeePerGas, maxPriorityFeePerGas })
 
   const totalFee =
-    gasLimit && maxFeePerGas
-      ? formatVisualAmount(
-          maxFeePerGas
-            .add(
-              // maxPriorityFeePerGas is undefined if EIP-1559 disabled
-              maxPriorityFeePerGas || BigNumber.from(0),
-            )
-            .mul(gasLimit),
-          chain?.nativeCurrency.decimals,
-        )
-      : '> 0.001'
+    gasLimit && maxFeePerGas && chain
+      ? safeFormatUnits(maximumFee(gasLimit, maxFeePerGas), chain.nativeCurrency.decimals)
+      : undefined
 
   const handleBack = () => {
     onBack(data)
@@ -108,7 +100,7 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
     onSubmit(pendingSafe)
   }
 
-  const isDisabled = isWrongChain
+  const isDisabled = isWrongChain || !walletCanPay || !totalFee
 
   return (
     <>
@@ -163,10 +155,14 @@ const ReviewStep = ({ data, onSubmit, onBack, setStep }: StepRenderProps<NewSafe
       <Box className={layoutCss.row} display="flex" flexDirection="column" gap={3}>
         <Grid data-testid="network-fee-section" container spacing={3}>
           <ReviewRow
-            name="Est. network fee"
+            name="Maximum network fee"
             value={
               <>
-                <NetworkFee totalFee={totalFee} chain={chain} />
+                {totalFee ? (
+                  <NetworkFee totalFee={totalFee} chain={chain} />
+                ) : (
+                  <Typography>{feeError ? 'Fee unavailable. Retrying automatically.' : 'Estimating fee…'}</Typography>
+                )}
 
                 <Typography variant="body2" color="text.secondary" mt={1}>
                   You will have to confirm a transaction with your connected wallet.

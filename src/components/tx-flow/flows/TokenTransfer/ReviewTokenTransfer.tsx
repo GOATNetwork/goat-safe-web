@@ -1,3 +1,5 @@
+import useChainId from '@/hooks/useChainId'
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
 import { useContext, useEffect } from 'react'
 import useBalances from '@/hooks/useBalances'
 import SignOrExecuteForm, { type SubmitCallback } from '@/components/tx/SignOrExecuteForm'
@@ -18,6 +20,7 @@ const ReviewTokenTransfer = ({
   txNonce?: number
 }) => {
   const { setSafeTx, setSafeTxError, setNonce } = useContext(SafeTxContext)
+  const chainId = useChainId()
   const { balances } = useBalances()
   const token = balances.find((item) => item.tokenInfo.address === params.tokenAddress)
 
@@ -38,6 +41,8 @@ const ReviewTokenTransfer = ({
     createTx(txParams, txNonce).then(setSafeTx).catch(setSafeTxError)
   }, [params, txNonce, token, setNonce, setSafeTx, setSafeTxError])
 
+  if (chainId === GOAT_MAINNET_CHAIN_ID && token && parseInt(token.tokenInfo.address, 16) === 0)
+    return <SignOrExecuteForm onSubmit={onSubmit} />
   return (
     <SignOrExecuteForm onSubmit={onSubmit}>
       {token && <SendAmountBlock amount={params.amount} tokenInfo={token.tokenInfo} />}

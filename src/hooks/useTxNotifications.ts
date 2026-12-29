@@ -1,3 +1,7 @@
+import { nativePaymentSummary } from '@/utils/nativeTransfer'
+import { claimSuccess } from '@/services/tx/successNotice'
+import { selectChains } from '@/store/chainsSlice'
+import { selectTxFromHistory } from '@/store/txHistorySlice'
 import { useEffect, useMemo, useRef } from 'react'
 import { formatError } from '@/utils/formatters'
 import type { LinkProps } from 'next/link'
@@ -57,6 +61,7 @@ export const getTxLink = (
 const useTxNotifications = (): void => {
   const dispatch = useAppDispatch()
   const chain = useCurrentChain()
+  const chains = useAppSelector(selectChains).data
   const safeAddress = useSafeAddress()
 
   /**
@@ -72,12 +77,39 @@ const useTxNotifications = (): void => {
       txSubscribe(event, async (detail) => {
         const isError = 'error' in detail
         const isSuccess = successEvents.includes(event)
-        const message = isError ? `${baseMessage} ${formatError(detail.error)}` : baseMessage
+        let message = isError ? `${baseMessage} ${formatError(detail.error)}` : baseMessage
         const txId = 'txId' in detail ? detail.txId : undefined
         const txHash = 'txHash' in detail ? detail.txHash : undefined
         const groupKey = 'groupKey' in detail && detail.groupKey ? detail.groupKey : txId || ''
 
+        const sourceChain =
+          'chainId' in detail && detail.chainId ? chains.find((c) => c.chainId === detail.chainId) : chain
+        const sourceSafe = ('safeAddress' in detail && detail.safeAddress) || safeAddress
+        if (event === TxEvent.PROCESSED && txId && dispatch((_, getState) => selectTxFromHistory(getState(), txId)))
+          return
         let humanDescription = 'Transaction'
+        if (event === TxEvent.SUCCESS && 'safeTxHash' in detail) {
+          const id = detail.chainId ?? chain.chainId
+          if (!(await claimSuccess(id, sourceSafe, detail.safeTxHash))) return
+          const data = detail.decodedTxData
+          const payment =
+            data &&
+            nativePaymentSummary(
+              { operation: data.operation, hexData: data.data, to: { value: data.to }, value: data.value },
+              sourceChain?.nativeCurrency,
+            )
+          if (payment) message += ' ' + payment
+          const nonce = detail.nonce === undefined ? '' : ' · Nonce ' + detail.nonce
+          humanDescription =
+            'Safe ' +
+            sourceSafe.slice(0, 6) +
+            '…' +
+            sourceSafe.slice(-4) +
+            nonce +
+            ' · ' +
+            detail.safeTxHash.slice(0, 10) +
+            '…'
+        }
 
         dispatch(
           showNotification({
@@ -86,11 +118,12 @@ const useTxNotifications = (): void => {
             detailedMessage: isError ? detail.error.message : undefined,
             groupKey,
             variant: isError ? Variant.ERROR : isSuccess ? Variant.SUCCESS : Variant.INFO,
-            link: txId
-              ? getTxLink(txId, chain, safeAddress)
-              : txHash
-              ? getExplorerLink(txHash, chain.blockExplorerUriTemplate)
-              : undefined,
+            link:
+              txId && sourceChain
+                ? getTxLink(txId, sourceChain, sourceSafe)
+                : txHash && sourceChain
+                ? getExplorerLink(txHash, sourceChain.blockExplorerUriTemplate)
+                : undefined,
           }),
         )
       }),
@@ -99,7 +132,7 @@ const useTxNotifications = (): void => {
     return () => {
       unsubFns.forEach((unsub) => unsub())
     }
-  }, [dispatch, safeAddress, chain])
+  }, [dispatch, safeAddress, chain, chains])
 
   /**
    * If there's at least one transaction awaiting confirmations, show a notification for it

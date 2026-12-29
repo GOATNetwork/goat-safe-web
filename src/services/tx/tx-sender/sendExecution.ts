@@ -1,3 +1,4 @@
+import type { ConnectedWallet } from '@/hooks/wallets/useOnboard'
 import type { SafeTransaction, TransactionOptions } from '@safe-global/safe-core-sdk-types'
 import type { OnboardAPI } from '@web3-onboard/core'
 import { BigNumber } from 'ethers'
@@ -11,10 +12,11 @@ export const sendExecution = async (
   onboard: OnboardAPI,
   scope: SafeScope,
   reviewed?: PreparedExecution,
+  expected?: ConnectedWallet,
 ) => {
   const provider = getWeb3ReadOnly()
   if (!provider || !reviewed) throw new Error('Review the transaction before executing')
-  const signer = await getAssertedChainSigner(onboard, scope.chainId)
+  const signer = await getAssertedChainSigner(onboard, scope.chainId, expected)
   const executor = await signer.getAddress()
   const fresh = await prepareExecution(provider, scope, tx, executor)
   if (fresh.snapshot !== reviewed.snapshot)

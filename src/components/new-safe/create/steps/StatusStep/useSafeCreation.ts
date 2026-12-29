@@ -19,6 +19,7 @@ import {
 import { useAppDispatch } from '@/store'
 import { closeByGroupKey } from '@/store/notificationsSlice'
 import { waitForCreateSafeTx } from '@/services/tx/txMonitor'
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
 import useGasPrice from '@/hooks/useGasPrice'
 import { FEATURES, hasFeature } from '@/utils/chains'
 import { LATEST_SAFE_VERSION } from '@/config/constants'
@@ -74,6 +75,8 @@ export const useSafeCreation = (
     const { owners, threshold, saltNonce, safeVersion = LATEST_SAFE_VERSION } = pendingSafe
 
     try {
+      if (chain.chainId === GOAT_MAINNET_CHAIN_ID && (!maxFeePerGas || !maxPriorityFeePerGas))
+        throw new Error('Network fee unavailable. Retry after refreshing fees.')
       const tx = await getSafeCreationTxInfo(provider, owners, threshold, saltNonce, chain, wallet, safeVersion)
 
       const safeParams = {

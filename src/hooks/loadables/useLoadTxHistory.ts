@@ -14,6 +14,8 @@ import type { providers } from 'ethers'
 import { buildMultisigTxId } from '@/utils/tx-id'
 
 export type TxHistoryItem = {
+  chainId?: string
+  safeAddress?: string
   txId: string
   txHash: string
   safeTxHash: string
@@ -110,6 +112,8 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
               }
             }
             return {
+              chainId,
+              safeAddress,
               txId: buildMultisigTxId(safeAddress, safeTxHash),
               txHash: log.transactionHash,
               safeTxHash,
@@ -128,7 +132,7 @@ export const useLoadTxHistory = (): AsyncResult<TxHistory> => {
     },
     // pollCount deliberately refreshes history even when the Safe is unchanged.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [safeAddress, safe.version, provider, pollCount],
+    [chainId, safeAddress, safe.version, provider, pollCount],
     false,
   )
 

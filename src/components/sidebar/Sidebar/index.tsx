@@ -25,7 +25,9 @@ const Sidebar = (): ReactElement => {
   return (
     <div className={css.container}>
       <div className={css.scroll}>
-        <ChainIndicator showLogo={false} />
+        <Box px={2} pt={1.5}>
+          <ChainIndicator inline />
+        </Box>
 
         {/* Open the safes list */}
         <IconButton className={css.drawerButton} onClick={onDrawerToggle}>

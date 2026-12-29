@@ -1,3 +1,4 @@
+import HydratedForm from '@/components/new-safe/HydratedForm'
 import {
   InputAdornment,
   Tooltip,
@@ -83,7 +84,7 @@ function SetNameStep({
 
   return (
     <FormProvider {...formMethods}>
-      <form onSubmit={handleSubmit(onFormSubmit)} id={SET_NAME_STEP_FORM_ID}>
+      <HydratedForm onSubmit={handleSubmit(onFormSubmit)} id={SET_NAME_STEP_FORM_ID}>
         <Box className={layoutCss.row}>
           <Grid container spacing={1}>
             <Grid item xs={12} md={8}>
@@ -163,7 +164,7 @@ function SetNameStep({
             </Button>
           </Box>
         </Box>
-      </form>
+      </HydratedForm>
     </FormProvider>
   )
 }

@@ -1,3 +1,5 @@
+import { isNativePayment } from '@/utils/nativeTransfer'
+import type { TransactionDetails } from '@safe-global/safe-gateway-typescript-sdk'
 import { useMemo } from 'react'
 import {
   SettingsInfoType,
@@ -104,10 +106,15 @@ export const getTransactionType = (tx: TransactionSummary, addressBook: AddressB
   }
 }
 
-export const useTransactionType = (tx: TransactionSummary): TxType => {
+export const useTransactionType = (tx: TransactionSummary, details?: TransactionDetails): TxType => {
   const addressBook = useAddressBook()
 
   return useMemo(() => {
+    if (tx.txInfo.type === TransactionInfoType.CUSTOM && isNativePayment(details?.txData))
+      return {
+        icon: '/images/transactions/outgoing.svg',
+        text: isTxQueued(tx.txStatus) ? 'Send native currency' : 'Native transfer',
+      }
     return getTransactionType(tx, addressBook)
-  }, [tx, addressBook])
+  }, [tx, addressBook, details])
 }

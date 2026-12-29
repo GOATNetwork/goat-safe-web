@@ -1,3 +1,5 @@
+import { nativePaymentSummary } from '@/utils/nativeTransfer'
+import { useCurrentChain } from '@/hooks/useChains'
 import TxShareLink from '../TxShareLink'
 import { useSafeTransactionFromDetails } from '@/hooks/useConvertTx'
 import { type Palette } from '@mui/material'
@@ -17,7 +19,6 @@ import {
   isTxQueued,
   type TransactionDetails,
 } from '@/utils/transaction-guards'
-import RejectTxButton from '@/components/transactions/RejectTxButton'
 import useTransactionStatus from '@/hooks/useTransactionStatus'
 import TxType from '@/components/transactions/TxType'
 import TxConfirmations from '../TxConfirmations'
@@ -49,10 +50,12 @@ type TxSummaryProps = {
 
 const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement => {
   const tx = item.transaction
+  const currency = useCurrentChain()?.nativeCurrency
+  const payment = !txDetails.verificationError && nativePaymentSummary(txDetails.txData, currency)
   const { safe } = useSafeInfo()
   const expired = isExpiredProposal(tx, safe.nonce)
   const txStatusLabel = useTransactionStatus(tx)
-  const isPending = useIsPending(tx.id)
+  const isPending = useIsPending(tx.id, tx.txStatus)
   const isQueue = isTxQueued(tx.txStatus) && !expired
   const safeTx = useSafeTransactionFromDetails(isQueue ? txDetails : undefined)
   const awaitingExecution = isAwaitingExecution(tx.txStatus)
@@ -91,7 +94,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         gridArea="type"
         className={classNames(css.columnWrap, { [css.untrusted]: !isTrusted })}
       >
-        <TxType tx={tx} />
+        <TxType tx={tx} details={txDetails} />
       </Box>
 
       <Box
@@ -101,6 +104,8 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
       >
         {txDetails.batchCalls?.length ? (
           <Typography>Batch · {txDetails.batchCalls.length} calls</Typography>
+        ) : payment ? (
+          <Typography sx={{ overflowWrap: 'anywhere' }}>{payment}</Typography>
         ) : (
           <TxInfo info={tx.txInfo} />
         )}
@@ -135,7 +140,6 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
           ) : (
             <SignTxButton txSummary={item.transaction} txDetails={txDetails} compact />
           )}
-          <RejectTxButton txSummary={item.transaction} compact />
         </Box>
       )}
 
