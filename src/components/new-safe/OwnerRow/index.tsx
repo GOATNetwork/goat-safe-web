@@ -100,7 +100,13 @@ export const OwnerRow = ({
           </Typography>
         ) : (
           <FormControl fullWidth>
-            <AddressBookInput name={`${fieldName}.address`} label="Owner" validate={validateSafeAddress} deps={deps} />
+            <AddressBookInput
+              name={`${fieldName}.address`}
+              label="Owner"
+              helperText="Signer’s wallet address. Paste the full 0x address without the network prefix."
+              validate={validateSafeAddress}
+              deps={deps}
+            />
           </FormControl>
         )}
       </Grid>

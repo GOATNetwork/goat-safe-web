@@ -9,12 +9,14 @@ const CopyTooltip = ({
   text,
   children,
   initialToolTipText = 'Copy to clipboard',
+  copiedText = 'Copied',
   onCopy,
   dialogContent,
 }: {
   text: string
   children?: ReactNode
   initialToolTipText?: string
+  copiedText?: string
   onCopy?: () => void
   dialogContent?: ReactElement
 }): ReactElement => {
@@ -35,7 +37,10 @@ const CopyTooltip = ({
       let timeout: NodeJS.Timeout | undefined
 
       try {
-        navigator.clipboard.writeText(text).then(() => setTooltipText('Copied'))
+        navigator.clipboard.writeText(text).then(
+          () => setTooltipText(copiedText),
+          () => setTooltipText('Copying is disabled in your browser'),
+        )
         setShowConfirmation(false)
         setShowTooltip(true)
         timeout = setTimeout(() => {
@@ -52,7 +57,7 @@ const CopyTooltip = ({
 
       return () => clearTimeout(timeout)
     },
-    [dialogContent, showConfirmation, text, onCopy, isCopyEnabled, initialToolTipText],
+    [dialogContent, showConfirmation, text, onCopy, isCopyEnabled, initialToolTipText, copiedText],
   )
 
   return (

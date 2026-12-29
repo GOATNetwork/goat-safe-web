@@ -65,6 +65,15 @@ describe('NetworkSelector', () => {
     mockUseConfirmationDialog.mockReturnValue({ confirm: confirmMock })
   })
 
+  it('shows a static network for one built-in chain and keeps the only custom chain manageable', () => {
+    mockUseChains.mockReturnValue({ configs: [{ chainId: '1', shortName: 'eth' }] })
+    const { rerender } = render(<NetworkSelector />)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.getByText('1')).toBeInTheDocument()
+    mockUseChains.mockReturnValue({ configs: [{ chainId: '1', shortName: 'eth', custom: true }] })
+    rerender(<NetworkSelector />)
+    expect(screen.getByRole('combobox')).toBeInTheDocument()
+  })
   it('requires confirmation before deleting a custom network', async () => {
     confirmMock.mockResolvedValue(false)
 

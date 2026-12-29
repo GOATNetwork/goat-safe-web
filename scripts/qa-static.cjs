@@ -210,6 +210,33 @@ async function handoff(browser) {
     await merge(a, 3)
     await load(c, [replies[1]])
     await merge(c, 3)
+    await a.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host })
+    const copy = async (label, expected) => {
+      await a.getByRole('button', { name: label, exact: true }).first().click()
+      assert.equal(await a.evaluate(() => navigator.clipboard.readText()), expected)
+    }
+    await copy('Copy 0x address', safeAddress)
+    await copy('Copy goat:0x…', 'goat:' + safeAddress)
+    await a.goto(host + '/new-safe/load/?chain=goat')
+    const name = a.locator('input[name=name]'),
+      address = a.locator('input[name=address]')
+    await name.fill('QA Safe')
+    await address.fill('eth:' + safeAddress)
+    await address.blur()
+    const next = a.getByRole('button', { name: 'Next' })
+    assert.ok(await next.isDisabled())
+    await address.fill('goat:' + safeAddress)
+    await address.blur()
+    await next.click()
+    await a.getByText('Optional: Provide a name for each owner.').waitFor()
+    await a.getByRole('button', { name: 'Back' }).click()
+    assert.equal(await name.inputValue(), 'QA Safe')
+    await address.fill(safeAddress)
+    await address.blur()
+    await next.click()
+    await a.getByText('Optional: Provide a name for each owner.').waitFor()
+    await next.click()
+    await a.getByText('QA Safe', { exact: true }).waitFor()
     assert.deepEqual(unexpected, [])
     assert.deepEqual(errors.flat(), [])
     console.log('Anvil handoff passed across three isolated contexts')
@@ -221,6 +248,24 @@ async function handoff(browser) {
     }
     console.error(errors, unexpected)
     throw e
+  }
+}
+async function coldLoad(browser) {
+  for (const scheme of ['light', 'dark']) {
+    const { page, release, errs } = await pageFor(browser, { width: 1280, height: 850 }, true, scheme)
+    await page.goto(host + '/new-safe/load/?chain=goat', { waitUntil: 'commit' })
+    const input = page.locator('input[name=name]')
+    await input.waitFor()
+    assert.ok(await input.isDisabled(), 'The server-rendered form must not accept an unregistered name')
+    release()
+    await page.waitForLoadState('load')
+    await input.fill('QA ' + scheme)
+    await input.blur()
+    await page.waitForFunction(() => window.next?.router?.isReady)
+    assert.equal(await input.inputValue(), 'QA ' + scheme)
+    assert.equal(await page.locator('form [role=combobox]').count(), 0)
+    assert.deepEqual(errs, [])
+    await page.close()
   }
 }
 async function run() {
@@ -235,6 +280,7 @@ async function run() {
     await smoke(browser)
     await notificationRace(browser)
     await welcomeLayout(browser)
+    await coldLoad(browser)
     console.log('Static checks passed')
   } finally {
     await browser.close()
