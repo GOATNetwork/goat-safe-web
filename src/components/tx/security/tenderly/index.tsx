@@ -144,14 +144,20 @@ export const TxSimulation = (props: TxSimulationProps): ReactElement | null => {
 
   if (!tenderly?.accessToken && !tenderly?.orgName && !tenderly?.projectName) {
     return (
-      <ErrorMessage level="info">
-        <Typography fontWeight="bold">Tenderly not configured</Typography>
-        You can connect your Tenderly account to GOAT Safe in order to simulate transactions.{' '}
-        <Link href={{ pathname: AppRoutes.settings.environmentVariables, query: router.query }} legacyBehavior passHref>
-          <MuiLink>Configure Tenderly</MuiLink>
-        </Link>
-        .
-      </ErrorMessage>
+      <details>
+        <summary>Optional simulation · Tenderly not configured</summary>
+        <ErrorMessage level="info">
+          You can connect your Tenderly account to GOAT Safe in order to simulate transactions.{' '}
+          <Link
+            href={{ pathname: AppRoutes.settings.environmentVariables, query: router.query }}
+            legacyBehavior
+            passHref
+          >
+            <MuiLink>Configure Tenderly</MuiLink>
+          </Link>
+          .
+        </ErrorMessage>
+      </details>
     )
   }
 

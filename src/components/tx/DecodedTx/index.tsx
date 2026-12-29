@@ -63,6 +63,15 @@ const DecodedTx = ({
         </Box>
       )}
 
+      {tx?.data.data && tx.data.data !== '0x' && !isMultisend && (
+        <Box sx={{ overflowWrap: 'anywhere' }}>
+          <Typography variant="body2">Selector inference only · contract ABI unverified</Typography>
+          <details>
+            <summary>Full calldata</summary>
+            <code>{tx.data.data}</code>
+          </details>
+        </Box>
+      )}
       <Accordion elevation={0} sx={!tx ? { pointerEvents: 'none' } : undefined}>
         <AccordionSummary expandIcon={<ExpandMoreIcon />} className={accordionCss.accordion}>
           <span style={{ flex: 1 }}>Transaction details</span>

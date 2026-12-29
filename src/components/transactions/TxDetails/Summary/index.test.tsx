@@ -3,6 +3,11 @@ import type { TransactionDetails } from '@safe-global/safe-gateway-typescript-sd
 import { DetailedExecutionInfoType } from '@safe-global/safe-gateway-typescript-sdk'
 import Summary from '.'
 
+import * as chains from '@/hooks/useChains'
+import { GOAT_MAINNET_CHAIN } from '@/config/supportedChains'
+beforeEach(() => {
+  jest.spyOn(chains, 'useCurrentChain').mockReturnValue(GOAT_MAINNET_CHAIN)
+})
 const buildTxDetails = (value: string): TransactionDetails =>
   ({
     txHash: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -31,12 +36,12 @@ describe('Summary', () => {
     render(<Summary txDetails={buildTxDetails('1000000000000000000')} defaultExpanded />)
 
     expect(screen.getByText('Value:')).toBeInTheDocument()
-    expect(screen.getByText('1 ETH')).toBeInTheDocument()
+    expect(screen.getByText('1 BTC')).toBeInTheDocument()
   })
 
-  it('shows 0 ETH when value is empty', () => {
+  it('shows 0 BTC when value is empty', () => {
     render(<Summary txDetails={buildTxDetails('')} defaultExpanded />)
 
-    expect(screen.getByText('0 ETH')).toBeInTheDocument()
+    expect(screen.getByText('0 BTC')).toBeInTheDocument()
   })
 })

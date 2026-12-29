@@ -3,6 +3,9 @@ import type { TransactionDetails } from '@safe-global/safe-gateway-typescript-sd
 import { isCustomTxInfo } from '@/utils/transaction-guards'
 import { InfoDetails } from '@/components/transactions/InfoDetails'
 import EthHashInfo from '@/components/common/EthHashInfo'
+import { isNativePayment } from '@/utils/nativeTransfer'
+import { useCurrentChain } from '@/hooks/useChains'
+import { safeFormatUnits } from '@/utils/formatters'
 import { HexEncodedData } from '@/components/transactions/HexEncodedData'
 import { MethodDetails } from '@/components/transactions/TxDetails/TxData/DecodedData/MethodDetails'
 
@@ -12,6 +15,7 @@ interface Props {
 }
 
 export const DecodedData = ({ txData, txInfo }: Props): ReactElement | null => {
+  const currency = useCurrentChain()?.nativeCurrency
   // unknown tx
   if (!txData) {
     return (
@@ -21,6 +25,13 @@ export const DecodedData = ({ txData, txInfo }: Props): ReactElement | null => {
     )
   }
 
+  if (isNativePayment(txData) && currency)
+    return (
+      <InfoDetails title="Native transfer to">
+        <EthHashInfo address={txData.to.value} shortAddress={false} showCopyButton hasExplorer />
+        {safeFormatUnits(txData.value!, currency.decimals)} {currency.symbol}
+      </InfoDetails>
+    )
   let decodedData = <></>
   if (txData.dataDecoded) {
     decodedData = <MethodDetails data={txData.dataDecoded} addressInfoIndex={txData.addressInfoIndex} />

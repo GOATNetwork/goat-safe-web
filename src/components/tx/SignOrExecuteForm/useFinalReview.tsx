@@ -81,7 +81,16 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
       state.storedOwners,
       state.quarantined.map(({ owner, reason }) => [owner, reason]),
     ])
-    return { snapshot, calls, hash: state.hash, preimage, identity, issues: state.quarantined }
+    return {
+      snapshot,
+      calls,
+      hash: state.hash,
+      preimage,
+      identity,
+      issues: state.quarantined,
+      policy: { owners: state.owners, threshold: state.threshold },
+      signers: Array.from(state.verified.signatures.keys()),
+    }
   }
   // Bind the result to all reviewed values, including mutable SDK objects.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,7 +164,7 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
               <Typography>Message digest · {messageDigest(current.preimage)}</Typography>
             </>
           ) : (
-            <CallList calls={current.calls} safe={safeAddress} />
+            <CallList calls={current.calls} safe={safeAddress} policy={current.policy} />
           )}
           <details>
             <summary>Transaction parameters</summary>
@@ -167,5 +176,10 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
       )}
     </Stack>
   ) : null
-  return { content, blocked: !current || !!rebuilding || !!error || loading, validate }
+  return {
+    content,
+    progress: !error && !loading && !rebuilding ? current : undefined,
+    blocked: !current || !!rebuilding || !!error || loading,
+    validate,
+  }
 }

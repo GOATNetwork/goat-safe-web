@@ -91,7 +91,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
         gridArea="type"
         className={classNames(css.columnWrap, { [css.untrusted]: !isTrusted })}
       >
-        <TxType tx={tx} />
+        <TxType tx={tx} details={txDetails} />
       </Box>
 
       <Box

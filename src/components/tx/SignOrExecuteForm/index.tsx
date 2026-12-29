@@ -1,4 +1,6 @@
 import { type ReactElement, type ReactNode, useState, useContext, useCallback } from 'react'
+import useWallet from '@/hooks/wallets/useWallet'
+import { Alert } from '@mui/material'
 import { useFinalReview } from './useFinalReview'
 import type { Draft } from '@/services/tx/batch/draft'
 import type { Preimage } from '@/services/tx/batch/calls'
@@ -59,6 +61,12 @@ export const SignOrExecuteForm = ({
   const { transactionExecution } = useAppSelector(selectSettings)
   const [shouldExecute, setShouldExecute] = useState<boolean>(transactionExecution)
   const review = useFinalReview(chainId, safeTx, props)
+  const wallet = useWallet()
+  const signer = wallet?.address.toLowerCase()
+  const progress = review.progress
+  const count = progress?.signers.length ?? 0
+  const nextCount =
+    count + (signer && progress?.policy.owners.includes(signer) && !progress.signers.includes(signer) ? 1 : 0)
   const submission = {
     ...props,
     beforeSubmit: review.validate,
@@ -119,6 +127,18 @@ export const SignOrExecuteForm = ({
 
         {canExecute && !props.onlyExecute && <ExecuteCheckbox onChange={setShouldExecute} />}
 
+        {progress && (
+          <Alert severity="info">
+            {count}/{progress.policy.threshold} verified.{' '}
+            {willExecute
+              ? 'Submit for execution. Funds can move once the transaction succeeds.'
+              : 'After approval: ' +
+                nextCount +
+                '/' +
+                progress.policy.threshold +
+                '. This step does not execute the transaction. Contract wallets submit an on-chain approval and pay gas.'}
+          </Alert>
+        )}
         <WrongChainWarning />
 
         <UnknownContractError />

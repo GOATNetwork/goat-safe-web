@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { useCurrentChain } from '@/hooks/useChains'
 import React, { useState } from 'react'
 import { Link } from '@mui/material'
 import { generateDataRowValue, TxDataRow } from '@/components/transactions/TxDetails/Summary/TxDataRow'
@@ -16,6 +17,7 @@ interface Props {
 }
 
 const Summary = ({ txDetails, defaultExpanded = false }: Props): ReactElement => {
+  const currency = useCurrentChain()?.nativeCurrency
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded)
 
   const toggleExpanded = () => {
@@ -70,7 +72,9 @@ const Summary = ({ txDetails, defaultExpanded = false }: Props): ReactElement =>
                 {`${txData.operation} (${Operation[txData.operation].toLowerCase()})`}
               </TxDataRow>
               <TxDataRow datatestid="tx-value" title="Value:">
-                {txData?.value ? `${safeFormatUnits(txData.value, 18)} ETH` : '0 ETH'}
+                {currency
+                  ? safeFormatUnits(txData.value || '0', currency.decimals) + ' ' + currency.symbol
+                  : (txData.value || '0') + ' base units'}
               </TxDataRow>
               <TxDataRow datatestid="tx-safe-gas" title="safeTxGas:">
                 {safeTxGas}
