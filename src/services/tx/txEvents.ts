@@ -23,7 +23,10 @@ export enum TxEvent {
   BATCH_ADD = 'BATCH_ADD',
 }
 
-type Id = { txId: string; groupKey?: string } | { txId?: string; groupKey: string }
+type Id = ({ txId: string; groupKey?: string } | { txId?: string; groupKey: string }) & {
+  chainId?: string
+  safeAddress?: string
+}
 
 interface TxEvents {
   [TxEvent.SIGNED]: { txId?: string }

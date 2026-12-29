@@ -35,6 +35,34 @@ async function smoke(browser) {
   assert.equal(errs.length, 0, errs.join('\n'))
   await page.close()
 }
+// Exercise the actual notification helper in two tabs with shared IndexedDB.
+async function notificationRace(browser) {
+  const ts = require('typescript')
+  const helper = ts
+    .transpileModule(fs.readFileSync('src/services/tx/successNotice.ts', 'utf8'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
+    })
+    .outputText.replace(/['"]idb-keyval['"]/, "'/idb.js'")
+  const context = await browser.newContext()
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (url.origin !== host) return route.abort()
+    if (url.pathname === '/idb.js') return route.fulfill({ path: require.resolve('idb-keyval/dist/index.js') })
+    if (url.pathname === '/helper.js') return route.fulfill({ contentType: 'text/javascript', body: helper })
+    return route.fulfill({ contentType: 'text/html', body: '<title>Storage test</title>' })
+  })
+  const pages = await Promise.all([context.newPage(), context.newPage()])
+  await Promise.all(pages.map((p) => p.goto(host)))
+  const claim = (page, hash) =>
+    page.evaluate(async (h) => (await import('/helper.js')).claimSuccess('2345', '0xAb', h), hash)
+  const results = await Promise.all([claim(pages[0], '0xABC'), claim(pages[1], '0xabc')])
+  assert.equal(results.filter(Boolean).length, 1)
+  await pages[0].reload()
+  assert.equal(await claim(pages[0], '0xabc'), false)
+  assert.equal(await claim(pages[1], '0xdef'), true)
+  assert.equal(await claim(pages[0], '0xDEF'), false)
+  await context.close()
+}
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM, headless: true })
   try {
@@ -44,6 +72,7 @@ async function run() {
       fs.readdirSync(path.join(root, '_next/static')).filter((n) => !['chunks', 'css', 'media'].includes(n)),
     )
     await smoke(browser)
+    await notificationRace(browser)
     console.log('Static checks passed')
   } finally {
     await browser.close()

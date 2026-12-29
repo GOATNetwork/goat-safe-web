@@ -1,3 +1,4 @@
+import { terminalStatus } from './useIsPending'
 import { ReplaceTxHoverContext } from '@/components/transactions/GroupedTxListItems/ReplaceTxHoverProvider'
 import { useAppSelector } from '@/store'
 import { PendingStatus, selectPendingTxById } from '@/store/pendingTxsSlice'
@@ -39,6 +40,7 @@ const useTransactionStatus = (txSummary: TransactionSummary): string => {
   const wallet = useWallet()
   const pendingTx = useAppSelector((state) => selectPendingTxById(state, id))
 
+  if (terminalStatus(txStatus)) return STATUS_LABELS[txStatus]
   if (isExpiredProposal(txSummary, safe.nonce)) return 'Expired'
 
   if (replacedTxIds.includes(id)) {

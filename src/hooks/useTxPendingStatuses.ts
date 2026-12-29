@@ -1,13 +1,13 @@
 import { readSubmission, resumeExecutions } from '@/services/tx/receipts'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { clearPendingTx, setPendingTx, selectPendingTxs, PendingStatus } from '@/store/pendingTxsSlice'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { TxEvent, txSubscribe } from '@/services/tx/txEvents'
 import useChainId from './useChainId'
 import { waitForRelayedTx, waitForTx } from '@/services/tx/txMonitor'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import useTxHistory from './useTxHistory'
-import { isTransactionListItem } from '@/utils/transaction-guards'
+import { reconcileHistory, selectTxFromHistory } from '@/store/txHistorySlice'
+import { LS_NAMESPACE } from '@/config/constants'
 import useSafeInfo from './useSafeInfo'
 
 const pendingStatuses: Partial<Record<TxEvent, PendingStatus | null>> = {
@@ -16,7 +16,6 @@ const pendingStatuses: Partial<Record<TxEvent, PendingStatus | null>> = {
   [TxEvent.PROCESSING]: PendingStatus.PROCESSING,
   [TxEvent.PROCESSED]: PendingStatus.INDEXING,
   [TxEvent.RELAYING]: PendingStatus.RELAYING,
-  [TxEvent.SUCCESS]: null,
   [TxEvent.REVERTED]: null,
   [TxEvent.FAILED]: null,
 }
@@ -68,12 +67,15 @@ const useTxPendingStatuses = (): void => {
   const dispatch = useAppDispatch()
   const { safe, safeAddress } = useSafeInfo()
   const { chainId } = safe
-  const txHistory = useTxHistory()
-  const historicalTxs = useMemo(() => {
-    return txHistory.data?.filter(isTransactionListItem) || []
-  }, [txHistory.data])
-
   useTxMonitor()
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key?.startsWith(LS_NAMESPACE + 'execution__') || event.key === LS_NAMESPACE + 'pendingTxs')
+        dispatch(reconcileHistory())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [dispatch])
 
   // Subscribe to pending statuses
   useEffect(() => {
@@ -90,16 +92,19 @@ const useTxPendingStatuses = (): void => {
           return
         }
 
-        // If we have future issues with statuses, we should refactor `useTxPendingStatuses`
-        // @see https://github.com/safe-global/safe-wallet-web/issues/1754
-        const isIndexed = historicalTxs.some((tx) => tx.transaction.id === txId)
-
-        if (!isIndexed) {
-          // Or set a new status
-          dispatch(
+        const sourceChain = ('chainId' in detail && detail.chainId) || chainId
+        const sourceSafe = ('safeAddress' in detail && detail.safeAddress) || safeAddress
+        // Use the current store, including history loaded before React renders.
+        dispatch((send, getState) => {
+          const item = selectTxFromHistory(getState(), txId)
+          if (item && item.chainId === sourceChain && item.safeAddress?.toLowerCase() === sourceSafe.toLowerCase()) {
+            send(reconcileHistory())
+            return
+          }
+          send(
             setPendingTx({
-              chainId,
-              safeAddress: 'safeAddress' in detail ? detail.safeAddress : safeAddress,
+              chainId: sourceChain,
+              safeAddress: sourceSafe,
               txId,
               status,
               txHash: 'txHash' in detail ? detail.txHash : undefined,
@@ -108,14 +113,14 @@ const useTxPendingStatuses = (): void => {
               taskId: 'taskId' in detail ? detail.taskId : undefined,
             }),
           )
-        }
+        })
       }),
     )
 
     return () => {
       unsubFns.forEach((unsub) => unsub())
     }
-  }, [dispatch, chainId, safeAddress, historicalTxs])
+  }, [dispatch, chainId, safeAddress])
 }
 
 export default useTxPendingStatuses

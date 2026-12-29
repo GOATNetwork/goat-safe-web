@@ -17,7 +17,6 @@ import {
   isTxQueued,
   type TransactionDetails,
 } from '@/utils/transaction-guards'
-import RejectTxButton from '@/components/transactions/RejectTxButton'
 import useTransactionStatus from '@/hooks/useTransactionStatus'
 import TxType from '@/components/transactions/TxType'
 import TxConfirmations from '../TxConfirmations'
@@ -52,7 +51,7 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
   const { safe } = useSafeInfo()
   const expired = isExpiredProposal(tx, safe.nonce)
   const txStatusLabel = useTransactionStatus(tx)
-  const isPending = useIsPending(tx.id)
+  const isPending = useIsPending(tx.id, tx.txStatus)
   const isQueue = isTxQueued(tx.txStatus) && !expired
   const safeTx = useSafeTransactionFromDetails(isQueue ? txDetails : undefined)
   const awaitingExecution = isAwaitingExecution(tx.txStatus)
@@ -135,7 +134,6 @@ const TxSummary = ({ item, txDetails, isGrouped }: TxSummaryProps): ReactElement
           ) : (
             <SignTxButton txSummary={item.transaction} txDetails={txDetails} compact />
           )}
-          <RejectTxButton txSummary={item.transaction} compact />
         </Box>
       )}
 

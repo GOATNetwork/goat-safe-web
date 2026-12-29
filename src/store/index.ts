@@ -20,7 +20,7 @@ import { txQueueSlice } from './txQueueSlice'
 import { addressBookSlice } from './addressBookSlice'
 import { notificationsSlice } from './notificationsSlice'
 import { getPreloadedState, persistState } from './persistStore'
-import { pendingTxsSlice } from './pendingTxsSlice'
+import { normalizePending, pendingTxsSlice } from './pendingTxsSlice'
 import { addedSafesListener, addedSafesSlice } from './addedSafesSlice'
 import { settingsSlice } from './settingsSlice'
 import { spendingLimitSlice } from './spendingLimitsSlice'
@@ -100,9 +100,13 @@ export const _hydrationReducer: typeof rootReducer = (state, action) => {
           Object.assign(next, { [key]: action.payload[key] ?? initial[key] })
         }
       }
+      if (action.meta.changed === '*' || action.meta.changed === pendingTxsSlice.name)
+        next.pendingTxs = normalizePending(next.pendingTxs)
       return next
     }
-    return merge({}, state, action.payload)
+    const hydrated: ReturnType<typeof rootReducer> = merge({}, state, action.payload)
+    if ('pendingTxs' in hydrated) hydrated.pendingTxs = normalizePending(hydrated.pendingTxs)
+    return hydrated
   }
   return rootReducer(state, action)
 }

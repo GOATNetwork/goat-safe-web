@@ -26,6 +26,16 @@ export type PendingTxsState = {
   [txId: string]: PendingTx
 }
 
+export const normalizePending = (items: PendingTxsState = {}) => {
+  const next: PendingTxsState = {}
+  for (const [key, entry] of Object.entries(items)) {
+    const id = normalizeTxId(key)
+    if (!entry || typeof entry.chainId !== 'string' || typeof entry.safeAddress !== 'string') continue
+    if (id === key || !Object.prototype.hasOwnProperty.call(next, id)) next[id] = entry
+  }
+  return next
+}
+
 const initialState: PendingTxsState = {}
 
 export const pendingTxsSlice = createSlice({
@@ -37,7 +47,8 @@ export const pendingTxsSlice = createSlice({
       state[normalizeTxId(txId)] = pendingTx
     },
     clearPendingTx: (state, action: PayloadAction<{ txId: string }>) => {
-      delete state[normalizeTxId(action.payload.txId)]
+      const id = normalizeTxId(action.payload.txId)
+      for (const key of Object.keys(state)) if (normalizeTxId(key) === id) delete state[key]
     },
   },
 })

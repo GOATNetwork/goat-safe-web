@@ -76,15 +76,17 @@ const conclude = (s: Submission, status: Outcome, hash?: string) => {
   save(s)
   if (pending(s) || status === 'unverified') return
   completed.add(s.hash)
-  const { txId, safeAddress } = s
+  const { txId, safeAddress, chainId } = s
   if (status === 'success') {
-    txDispatch(TxEvent.PROCESSED, { txId, safeAddress })
+    txDispatch(TxEvent.PROCESSED, { txId, safeAddress, chainId })
     if (s.draft) void new BatchDraftStorage(safeAddress).write(s.draft, [], true).catch(() => undefined)
   } else if (status === 'reverted') {
-    txDispatch(TxEvent.REVERTED, { txId, error: new Error('Transaction reverted by EVM') })
+    txDispatch(TxEvent.REVERTED, { txId, chainId, safeAddress, error: new Error('Transaction reverted by EVM') })
   } else {
     txDispatch(TxEvent.FAILED, {
       txId,
+      chainId,
+      safeAddress,
       error: new Error(
         status === 'cancelled'
           ? 'Transaction cancelled'

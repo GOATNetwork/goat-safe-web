@@ -98,20 +98,20 @@ export const dispatchTxExecution = async (
   reviewed?: PreparedExecution,
   expected?: ConnectedWallet,
 ): Promise<string> => {
-  const eventParams = { txId }
+  const eventParams = { txId, chainId, safeAddress }
 
   const previous = readSubmission(chainId, txId)
   if (previous && pending(previous)) throw new Error('An execution is already awaiting verification')
   let result: Awaited<ReturnType<typeof sendExecution>>
   try {
-    result = await sendExecution(safeTx, txOptions, onboard, { chainId, safeAddress }, reviewed, expected)
     txDispatch(TxEvent.EXECUTING, eventParams)
+    result = await sendExecution(safeTx, txOptions, onboard, { chainId, safeAddress }, reviewed, expected)
   } catch (error) {
     txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(error) })
     throw error
   }
   const { hash, response, submittedBlock } = result
-  txDispatch(TxEvent.PROCESSING, { txId, txHash: hash })
+  txDispatch(TxEvent.PROCESSING, { ...eventParams, txHash: hash })
   watchSubmission(
     {
       txId,
