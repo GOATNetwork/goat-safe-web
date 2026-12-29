@@ -6,8 +6,6 @@ import type { ReactElement } from 'react'
 import EthHashInfo from '@/components/common/EthHashInfo'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import { getFallbackHandlerContractDeployment } from '@/services/contracts/deployments'
-import { HelpCenterArticle } from '@/config/constants'
-import ExternalLink from '@/components/common/ExternalLink'
 
 const FALLBACK_HANDLER_VERSION = '>=1.1.1'
 
@@ -48,9 +46,7 @@ export const FallbackHandler = (): ReactElement | null => {
         <Grid item xs>
           <Box>
             <Typography>
-              The fallback handler adds fallback logic for funtionality that may not be present in the Safe Account
-              contract. Learn more about the fallback handler{' '}
-              <ExternalLink href={HelpCenterArticle.FALLBACK_HANDLER}>here</ExternalLink>
+              A fallback handler processes calls that the Safe contract does not implement directly.
             </Typography>
 
             <Alert severity={!hasFallbackHandler ? 'warning' : isOfficial ? 'success' : 'info'} sx={{ mt: 2 }}>

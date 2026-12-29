@@ -9,8 +9,6 @@ import { useMemo, type ReactElement } from 'react'
 import ModalDialog from '@/components/common/ModalDialog'
 import { type AddressBookState, selectAllAddressBooks } from '@/store/addressBookSlice'
 import { useAppSelector } from '@/store'
-import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle } from '@/config/constants'
 import madProps from '@/utils/mad-props'
 
 const COL_1 = 'address'
@@ -68,14 +66,7 @@ function ExportDialog({
           .
         </Typography>
 
-        <Typography mt={1}>
-          <ExternalLink
-            href={HelpCenterArticle.ADDRESS_BOOK_DATA}
-            title="Learn about the address book import and export"
-          >
-            Learn about the address book import and export
-          </ExternalLink>
-        </Typography>
+        <Typography mt={1}>The CSV contains your local address labels. Share it only with people you trust.</Typography>
       </DialogContent>
 
       <DialogActions>

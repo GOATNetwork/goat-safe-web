@@ -14,6 +14,7 @@ import {
   Alert,
   Box,
   Button,
+  type ButtonProps,
   Dialog,
   DialogActions,
   DialogContent,
@@ -25,6 +26,7 @@ import {
 import type { SafeTransaction } from '@safe-global/safe-core-sdk-types'
 import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
 import useSafeInfo from '@/hooks/useSafeInfo'
+import useAddressBook from '@/hooks/useAddressBook'
 import useAsync from '@/hooks/useAsync'
 import { useAppDispatch, useAppSelector } from '@/store'
 import { addOrUpdateTx, EternalSafeTransaction, type AddedTxsState } from '@/store/addedTxsSlice'
@@ -48,6 +50,26 @@ export function shareMethod(length: number) {
 
 function SignerProgress({ preview }: { preview: Preview }) {
   const { verified, owners, threshold, nonce } = preview
+  const addressBook = useAddressBook()
+  const ownerLabel = (owner: string, full = false) => {
+    const address = utils.getAddress(owner)
+    const name = addressBook[address] || addressBook[address.toLowerCase()]
+    const label = full ? address : shortenAddress(address)
+    return name ? (
+      <>
+        <bdi>{name}</bdi> ({label})
+      </>
+    ) : (
+      label
+    )
+  }
+  const ownerList = (addresses: string[]) =>
+    addresses.map((owner, i) => (
+      <span key={owner}>
+        {i > 0 && ', '}
+        {ownerLabel(owner)}
+      </span>
+    ))
   const signed = Array.from(verified.signatures.keys()).sort()
   const candidates = owners.filter((owner) => !verified.signatures.has(owner.toLowerCase()))
   const missing = Math.max(0, threshold - signed.length)
@@ -62,17 +84,17 @@ function SignerProgress({ preview }: { preview: Preview }) {
           Wait for nonce {verified.data.nonce}. The current Safe nonce is {nonce}.
         </Alert>
       )}
-      <Typography variant="body2">Signed · {signed.map((owner) => shortenAddress(owner)).join(', ')}</Typography>
+      <Typography variant="body2">Signed · {ownerList(signed)}</Typography>
       {missing > 0 && (
         <Typography variant="body2">
-          Request {missing} more from · {candidates.map((owner) => shortenAddress(owner)).join(', ')}
+          Request {missing} more from · {ownerList(candidates)}
         </Typography>
       )}
       <details>
         <summary>Full owner addresses</summary>
         {owners.map((owner) => (
           <Typography variant="body2" key={owner}>
-            {verified.signatures.has(owner.toLowerCase()) ? 'Verified' : 'Available'} · {utils.getAddress(owner)}
+            {verified.signatures.has(owner.toLowerCase()) ? 'Verified' : 'Available'} · {ownerLabel(owner, true)}
           </Typography>
         ))}
       </details>
@@ -775,10 +797,12 @@ export const SignedFiles = ({
   tx,
   expectedHash,
   receive = false,
+  buttonProps,
 }: {
   tx?: SafeTransaction
   expectedHash?: string
   receive?: boolean
+  buttonProps?: Pick<ButtonProps, 'fullWidth' | 'size' | 'sx'>
 }) => {
   const [open, setOpen] = useState(false)
   const [initial, setInitial] = useState<Attachment[]>()
@@ -811,6 +835,7 @@ export const SignedFiles = ({
       <Button
         variant="outlined"
         size="small"
+        {...buttonProps}
         onClick={(e) => {
           e.stopPropagation()
           setOpen(true)

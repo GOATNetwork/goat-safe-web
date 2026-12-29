@@ -270,6 +270,12 @@ describe('formatNumber', () => {
   })
 
   describe('formatAmountPrecise', () => {
+    it('keeps review amounts exact outside floating-point and Intl precision', () => {
+      expect(formatAmountPrecise('9007199254740993', 0)).toBe('9,007,199,254,740,993')
+      const unit = '0.' + '0'.repeat(254) + '1'
+      expect(formatAmountPrecise(unit, 255)).toBe(unit)
+    })
+
     it('should format amounts without the compact notation', () => {
       const tokenDecimals = 18
 

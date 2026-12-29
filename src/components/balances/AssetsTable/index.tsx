@@ -15,6 +15,9 @@ import { TxModalContext } from '@/components/tx-flow'
 import { TokenTransferFlow } from '@/components/tx-flow/flows'
 import AddTokenOrCollectible from '@/components/common/AddTokenOrCollectible'
 import { useRemoveToken } from '@/hooks/useRemoveTokenOrCollectible'
+import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
+import useChainId from '@/hooks/useChainId'
+import { GOAT_MAINNET_TOKENS } from '@/config/goatTokens'
 
 const skeletonCells: EnhancedTableProps['rows'][0]['cells'] = {
   asset: {
@@ -104,6 +107,7 @@ const SendButton = ({
 
 const AssetsTable = (): ReactElement => {
   const { balances, loading } = useBalances()
+  const chainId = useChainId()
   const { setTxFlow } = useContext(TxModalContext)
 
   const { removing: removingToken, remove: removeToken } = useRemoveToken()
@@ -135,9 +139,13 @@ const AssetsTable = (): ReactElement => {
               ),
             },
             balance: {
-              rawValue: Number(item.balance) / 10 ** item.tokenInfo.decimals,
+              rawValue: item.precisionError ? 0 : Number(item.balance) / 10 ** item.tokenInfo.decimals,
               collapsed: item.tokenInfo.address === removingToken,
-              content: (
+              content: item.precisionError ? (
+                <Typography variant="body2" color="warning.main" sx={{ overflowWrap: 'anywhere' }}>
+                  {item.balance} base units · {item.precisionError}
+                </Typography>
+              ) : (
                 <TokenAmount
                   value={item.balance}
                   decimals={item.tokenInfo.decimals}
@@ -152,10 +160,12 @@ const AssetsTable = (): ReactElement => {
               content: (
                 <Box display="flex" flexDirection="row" gap={1} alignItems="center">
                   <>
-                    <SendButton tokenInfo={item.tokenInfo} onClick={() => onSendClick(item.tokenInfo.address)} />
+                    {!item.precisionError && (
+                      <SendButton tokenInfo={item.tokenInfo} onClick={() => onSendClick(item.tokenInfo.address)} />
+                    )}
 
                     {item.custom && (
-                      <Tooltip title="Hide asset (you will have to re-add it)" arrow disableInteractive>
+                      <Tooltip title="Remove from custom tokens" arrow disableInteractive>
                         <IconButton
                           disabled={removingToken !== undefined}
                           size="medium"
@@ -185,6 +195,12 @@ const AssetsTable = (): ReactElement => {
           </TableRow>
         </EnhancedTable>
       </div>
+      {chainId === GOAT_MAINNET_CHAIN_ID && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+          GOAT Safe checks {GOAT_MAINNET_TOKENS.map(({ symbol }) => symbol).join(', ')} automatically and shows nonzero
+          balances. Use Add Token for other ERC-20 contracts.
+        </Typography>
+      )}
     </>
   )
 }

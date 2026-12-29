@@ -109,13 +109,19 @@ export const formatAmount = (number: string | number, precision?: number): strin
  * @param precision Fraction digits to show
  */
 export const formatAmountPrecise = (number: string | number, precision: number): string => {
-  const float = Number(number)
-
-  const formatter = new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: precision,
-  })
-
-  return formatter.format(float)
+  // String amounts from the transfer form can exceed both Number and Intl's fraction limit.
+  if (typeof number === 'string' && /^\d+(\.\d+)?$/.test(number)) {
+    const [whole, digits] = number.split('.')
+    const fraction = digits?.replace(/0+$/, '')
+    const formatter = new Intl.NumberFormat()
+    const grouped = formatter.format(BigInt(whole))
+    if (!fraction) return grouped
+    const separator = formatter.formatToParts(1.1).find(({ type }) => type === 'decimal')?.value ?? '.'
+    return grouped + separator + fraction
+  }
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: Math.min(20, Math.max(0, precision)),
+  }).format(Number(number))
 }
 
 // Fiat formatting

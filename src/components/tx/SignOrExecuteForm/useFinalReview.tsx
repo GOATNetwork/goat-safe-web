@@ -109,6 +109,8 @@ export function useFinalReview(chainId: string, tx: SafeTransaction | undefined,
     if (active.current !== identity || fresh?.snapshot !== current.snapshot)
       throw new Error('Transaction changed. Please review again.')
     await props.beforeSubmit?.()
+    // A custom token precision check can span an account change or a closed review.
+    if (active.current !== identity) throw new Error('Transaction changed. Please review again.')
     if (current.preimage && !saveMessage(scope, current.hash, current.preimage))
       throw new Error('Could not store the original message. Check device storage.')
   }

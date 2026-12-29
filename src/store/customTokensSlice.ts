@@ -23,7 +23,7 @@ export const customTokensSlice = createSlice({
       }
       const chainState = state[chainId]
 
-      const existingIndex = chainState.findIndex((t) => t.address === token.address)
+      const existingIndex = chainState.findIndex((t) => t.address.toLowerCase() === token.address.toLowerCase())
       if (existingIndex !== -1) {
         chainState[existingIndex] = { ...token, extensions: { custom: true } }
       } else {
@@ -38,7 +38,7 @@ export const customTokensSlice = createSlice({
       }
       const chainState = state[chainId]
 
-      const index = chainState.findIndex((t) => t.address === address)
+      const index = chainState.findIndex((t) => t.address.toLowerCase() === address.toLowerCase())
       if (index !== -1) {
         chainState.splice(index, 1)
       }

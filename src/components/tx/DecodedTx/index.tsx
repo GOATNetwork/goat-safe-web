@@ -17,8 +17,6 @@ import ErrorMessage from '../ErrorMessage'
 import Summary, { PartialSummary } from '@/components/transactions/TxDetails/Summary'
 import Multisend from '@/components/transactions/TxDetails/TxData/DecodedData/Multisend'
 import InfoIcon from '@/public/images/notifications/info.svg'
-import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle } from '@/config/constants'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import accordionCss from '@/styles/accordion.module.css'
 
@@ -92,15 +90,7 @@ const DecodedTx = ({
             <Typography variant="overline" fontWeight="bold" color="border.main" display="flex" alignItems="center">
               Advanced details
               <Tooltip
-                title={
-                  <>
-                    We recommend not changing the default values unless necessary.{' '}
-                    <ExternalLink href={HelpCenterArticle.ADVANCED_PARAMS} title="Learn more about advanced details">
-                      Learn more about advanced details
-                    </ExternalLink>
-                    .
-                  </>
-                }
+                title="Keep the default values unless you understand how these settings affect execution."
                 arrow
                 placement="top"
               >

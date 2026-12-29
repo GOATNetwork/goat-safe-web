@@ -15,11 +15,6 @@
   padding: var(--space-3);
 }
 
-.addCustomAppHelpLink {
-  text-decoration: none;
-  margin-left: calc(var(--space-1) / 2);
-}
-
 .addCustomAppHelpIcon {
   font-size: 16px;
   color: var(--color-text-secondary);

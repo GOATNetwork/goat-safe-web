@@ -7,9 +7,7 @@ import { FLOAT_REGEX } from '@/utils/validation'
 import ModalDialog from '@/components/common/ModalDialog'
 import { AdvancedField, type AdvancedParameters } from './types.d'
 import GasLimitInput from './GasLimitInput'
-import ExternalLink from '@/components/common/ExternalLink'
 import NumberField from '@/components/common/NumberField'
-import { HelpCenterArticle } from '@/config/constants'
 
 type AdvancedParamsFormProps = {
   params: AdvancedParameters
@@ -131,11 +129,9 @@ const AdvancedParamsForm = ({ params, ...props }: AdvancedParamsFormProps) => {
               </Grid>
             </Grid>
 
-            {/* Help link */}
-            <Typography mt={2}>
-              <ExternalLink href={HelpCenterArticle.ADVANCED_PARAMS}>
-                How can I configure these parameters manually?
-              </ExternalLink>
+            <Typography mt={2} variant="body2">
+              These settings apply to the executing wallet. Changing its nonce can delay or replace a pending
+              transaction.
             </Typography>
           </DialogContent>
 

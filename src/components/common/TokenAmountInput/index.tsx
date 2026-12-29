@@ -3,12 +3,12 @@ import { Button, Divider, FormControl, InputLabel, MenuItem, TextField } from '@
 import { type SafeBalanceResponse } from '@safe-global/safe-gateway-typescript-sdk'
 import css from './styles.module.css'
 import NumberField from '@/components/common/NumberField'
-import { validateDecimalLength, validateLimitedAmount } from '@/utils/validation'
+import { validateLimitedAmount } from '@/utils/validation'
 import { AutocompleteItem } from '@/components/tx-flow/flows/TokenTransfer/CreateTokenTransfer'
 import { useFormContext } from 'react-hook-form'
 import { type BigNumber } from '@ethersproject/bignumber'
 import classNames from 'classnames'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 export enum TokenAmountFields {
   tokenAddress = 'tokenAddress',
@@ -29,20 +29,35 @@ const TokenAmountInput = ({
   const {
     formState: { errors },
     register,
+    getValues,
     resetField,
     watch,
     setValue,
-  } = useFormContext<{ [TokenAmountFields.tokenAddress]: string; [TokenAmountFields.amount]: string }>()
+  } = useFormContext<{
+    [TokenAmountFields.tokenAddress]: string
+    [TokenAmountFields.amount]: string
+    tokenDecimals?: number
+  }>()
 
   const tokenAddress = watch(TokenAmountFields.tokenAddress)
+  // A refresh in another tab can change the precision without a select event.
+  const decimals = selectedToken?.tokenInfo.decimals
+  const previous = useRef({ tokenAddress, decimals: getValues('tokenDecimals') ?? decimals })
+  useEffect(() => {
+    const last = previous.current
+    if (last.tokenAddress === tokenAddress && last.decimals !== undefined && last.decimals !== decimals) {
+      resetField(TokenAmountFields.amount, { defaultValue: '' })
+    }
+    previous.current = { tokenAddress, decimals }
+  }, [tokenAddress, decimals, resetField])
+
   const isAmountError = !!errors[TokenAmountFields.tokenAddress] || !!errors[TokenAmountFields.amount]
 
   const validateAmount = useCallback(
     (value: string) => {
-      const decimals = selectedToken?.tokenInfo.decimals
-      return validateLimitedAmount(value, decimals, maxAmount?.toString()) || validateDecimalLength(value, decimals)
+      return validateLimitedAmount(value, decimals, maxAmount?.toString())
     },
-    [maxAmount, selectedToken?.tokenInfo.decimals],
+    [maxAmount, decimals],
   )
 
   const onMaxAmountClick = useCallback(() => {

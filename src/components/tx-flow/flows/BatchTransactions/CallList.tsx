@@ -1,48 +1,22 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Pagination, Alert, Box, Stack, Typography } from '@mui/material'
-import { type BigNumber, Contract, constants, utils } from 'ethers'
+import { type BigNumber, constants, utils } from 'ethers'
 import type { Call } from '@/services/tx/batch/calls'
 import type { DraftCall } from '@/services/tx/batch/builder'
 
 import { describeCalls, type OwnerState } from '@/services/tx/callReview'
-import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
-import useAsync from '@/hooks/useAsync'
-import { GOAT_MAINNET_CHAIN_ID } from '@/config/constants'
+import { useTokenMetadata } from './useTokenMetadata'
 
 // Metadata is an optional hint. Never count it as evidence of token identity.
 function TokenAmount({ address, value }: { address: string; value: BigNumber }) {
-  const provider = useWeb3ReadOnly()
-  const [metadata] = useAsync(async () => {
-    if (!provider || String((await provider.getNetwork()).chainId) !== GOAT_MAINNET_CHAIN_ID) return
-    const token = new Contract(
-      address,
-      [
-        'function decimals() view returns (uint8)',
-        'function symbol() view returns (string)',
-        'function supportsInterface(bytes4) view returns (bool)',
-      ],
-      provider,
-    )
-    const [decimals, symbol, nft] = await Promise.all([
-      token.decimals(),
-      token.symbol(),
-      token.supportsInterface('0x80ac58cd').catch(() => false),
-    ])
-    if (
-      nft ||
-      !Number.isInteger(decimals) ||
-      decimals < 0 ||
-      decimals > 255 ||
-      typeof symbol !== 'string' ||
-      !/^[a-z0-9._-]{1,24}$/i.test(symbol)
-    )
-      return
-    return { address, provider, decimals, symbol }
-  }, [address, provider])
+  const { metadata } = useTokenMetadata(address)
   return (
     <Typography variant="body2">
-      {metadata?.address === address && metadata.provider === provider
-        ? 'Contract reports ' + utils.formatUnits(value, metadata.decimals) + ' ' + metadata.symbol + ' · '
+      {metadata
+        ? 'Contract reports ' +
+          utils.formatUnits(value, metadata.decimals) +
+          (metadata.symbol ? ' ' + metadata.symbol : '') +
+          ' · '
         : 'Token precision unverified · '}
       {value.toString()} base units if fungible
     </Typography>

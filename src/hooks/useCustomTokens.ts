@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import isEqual from 'lodash/isEqual'
 import { type TokenInfo } from '@uniswap/token-lists'
 import { useCurrentChain } from '@/hooks/useChains'
 import { useAppSelector } from '@/store'
@@ -20,13 +21,13 @@ const tokenFromNativeCurrency = (chainId: string, nativeCurrency: NativeCurrency
 export function useCustomTokens(): Array<TokenInfo> | undefined {
   const chain = useCurrentChain()
 
-  const tokensOnChain = useAppSelector((state) => selectCustomTokensByChain(state, chain?.chainId))
+  const tokensOnChain = useAppSelector((state) => selectCustomTokensByChain(state, chain?.chainId), isEqual)
 
   const tokens = useMemo(() => {
     if (!chain) return
     const nativeToken = tokenFromNativeCurrency(chain.chainId, chain.nativeCurrency)
 
-    return [nativeToken, ...tokensOnChain]
+    return [nativeToken, ...tokensOnChain.filter((token) => token.address !== constants.AddressZero)]
   }, [tokensOnChain, chain])
 
   return tokens

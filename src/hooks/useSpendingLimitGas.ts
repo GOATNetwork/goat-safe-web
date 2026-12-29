@@ -5,12 +5,12 @@ import useAsync from '@/hooks/useAsync'
 import { type SpendingLimitTxParams } from '@/components/tx-flow/flows/TokenTransfer/ReviewSpendingLimitTx'
 import useChainId from '@/hooks/useChainId'
 
-const useSpendingLimitGas = (params: SpendingLimitTxParams) => {
+const useSpendingLimitGas = (params?: SpendingLimitTxParams) => {
   const chainId = useChainId()
   const provider = useWeb3()
 
   const [gasLimit, gasLimitError, gasLimitLoading] = useAsync<BigNumber>(() => {
-    if (!provider) return
+    if (!provider || !params) return
 
     const contract = getSpendingLimitContract(chainId, provider.getSigner())
 

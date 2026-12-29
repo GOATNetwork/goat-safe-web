@@ -58,6 +58,15 @@ describe('validation', () => {
   })
 
   describe('Limited amount validation', () => {
+    it.each([-6, 999, undefined, 1.5])('rejects invalid precision %s even without a balance limit', (decimals) => {
+      expect(validateLimitedAmount('1', decimals)).toMatch(/precision/)
+    })
+    it('accepts whole zero-decimal units, refusing fractions and scientific notation', () => {
+      expect(validateLimitedAmount('1', 0, '1')).toBeUndefined()
+      expect(validateLimitedAmount('1.0', 0, '1')).toBeDefined()
+      expect(validateLimitedAmount('1e4', 6, '100000000000')).toBeDefined()
+    })
+
     it('returns an error if its not a number', () => {
       const result1 = validateLimitedAmount('abc', 18, '100')
       expect(result1).toBe('The value must be a number')

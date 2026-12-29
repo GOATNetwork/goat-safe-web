@@ -1,5 +1,6 @@
 import { parsePrefixedAddress, sameAddress, isChecksummedAddress } from './addresses'
-import { safeFormatUnits, safeParseUnits } from './formatters'
+import { safeFormatUnits } from './formatters'
+import { invalidPrecision, isTokenDecimals, parseTokenAmount } from './tokenAmount'
 
 export const validateAddress = (address: string) => {
   const ADDRESS_RE = /^0x[0-9a-f]{40}$/i
@@ -75,15 +76,20 @@ export const validateAmount = (amount?: string, includingZero: boolean = false) 
 }
 
 export const validateLimitedAmount = (amount: string, decimals?: number, max?: string) => {
-  if (typeof decimals === 'undefined' || !max) return
+  if (!isTokenDecimals(decimals)) return invalidPrecision
 
   const numberError = validateAmount(amount)
   if (numberError) {
     return numberError
   }
 
-  if (safeParseUnits(amount, decimals)?.gt(max)) {
-    return `Maximum value is ${safeFormatUnits(max, decimals)}`
+  const precisionError = validateDecimalLength(amount, decimals)
+  if (precisionError) return precisionError
+  try {
+    const units = parseTokenAmount(amount, decimals)
+    if (max && units.gt(max)) return `Maximum value is ${safeFormatUnits(max, decimals)}`
+  } catch (error) {
+    return (error as Error).message
   }
 }
 

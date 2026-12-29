@@ -16,8 +16,7 @@ import type { AlertColor } from '@mui/material'
 import type { CreateSafeInfoItem } from '@/components/new-safe/create/CreateSafeInfos'
 import CreateSafeInfos from '@/components/new-safe/create/CreateSafeInfos'
 import { type ReactElement, useMemo, useState } from 'react'
-import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle, LATEST_SAFE_VERSION, type DeployableSafeVersion } from '@/config/constants'
+import { LATEST_SAFE_VERSION, type DeployableSafeVersion } from '@/config/constants'
 
 export type NewSafeFormData = {
   name: string
@@ -60,15 +59,7 @@ const staticHints: Record<
       },
       {
         title: 'Safe Account setup',
-        text: (
-          <>
-            Not sure how many owners and confirmations you need for your Safe Account?
-            <br />
-            <ExternalLink href={HelpCenterArticle.SAFE_SETUP} fontWeight="bold">
-              Learn more about setting up your Safe Account.
-            </ExternalLink>
-          </>
-        ),
+        text: 'For example, a 2-of-3 Safe needs two owners to sign. It can still operate if one owner loses access.',
       },
     ],
   },

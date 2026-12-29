@@ -4,6 +4,10 @@ import useAsync, { type AsyncResult } from '../useAsync'
 import { Errors, logError } from '@/services/exceptions'
 import useSafeInfo from '../useSafeInfo'
 import { getERC20Balance } from '@/utils/tokens'
+import { isTokenDecimals, invalidPrecision } from '@/utils/tokenAmount'
+import { pinnedDecimals, precisionMismatch, tokenContract, unconfirmedPrecision } from '@/utils/tokenPrecision'
+import type { TokenInfo as ListedToken } from '@uniswap/token-lists'
+import type { Provider } from '@ethersproject/abstract-provider'
 import { constants } from 'ethers'
 import { useTokens } from '@/hooks/useTokens'
 import { useMultiWeb3ReadOnly } from '@/hooks/wallets/web3'
@@ -16,6 +20,21 @@ export type TokenItem = {
   fiatBalance: string
   fiatConversion: string
   custom?: boolean
+  precisionError?: string
+}
+
+// Check legacy entries in the same multicall as balanceOf. Never rewrite local data.
+async function balancePrecisionError(provider: Provider, token: ListedToken) {
+  if (!isTokenDecimals(token.decimals)) return invalidPrecision
+  if (token.address === constants.AddressZero || pinnedDecimals(token.address, String(token.chainId)) !== undefined)
+    return
+  try {
+    const decimals = (await tokenContract(token.address, provider).decimals()).toNumber()
+    if (!isTokenDecimals(decimals)) return unconfirmedPrecision
+    if (decimals !== token.decimals) return precisionMismatch(decimals)
+  } catch {
+    return unconfirmedPrecision
+  }
 }
 
 const isTokenItem = (item: TokenItem | undefined): item is TokenItem => {
@@ -36,10 +55,14 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
       const balances = await Promise.all(
         tokens.map(async (token) => {
           try {
-            let balance = await getERC20Balance(web3ReadOnly, token.address, safeAddress)
+            const [balance, precisionError] = await Promise.all([
+              getERC20Balance(web3ReadOnly, token.address, safeAddress),
+              balancePrecisionError(web3ReadOnly, token),
+            ])
             return {
               token,
               balance,
+              precisionError,
             }
           } catch (_error) {
             return
@@ -69,6 +92,7 @@ export const useLoadBalances = (): AsyncResult<Array<TokenItem>> => {
             fiatBalance: '',
             fiatConversion: '',
             custom: token.extensions?.custom ?? false,
+            ...(entry.precisionError && { precisionError: entry.precisionError }),
           } as TokenItem
         })
         .filter(isTokenItem)

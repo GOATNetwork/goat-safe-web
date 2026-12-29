@@ -28,7 +28,6 @@ import CustomApp from './CustomApp'
 import { useShareSafeAppUrl } from '@/components/safe-apps/hooks/useShareSafeAppUrl'
 
 import css from './styles.module.css'
-import ExternalLink from '@/components/common/ExternalLink'
 
 type Props = {
   open: boolean
@@ -44,7 +43,6 @@ type CustomAppFormData = {
   safeApp: SafeAppData
 }
 
-const HELP_LINK = 'https://docs.safe.global/safe-core-aa-sdk/safe-apps/get-started'
 const APP_ALREADY_IN_THE_LIST_ERROR = 'This Safe App is already in the list'
 const MANIFEST_ERROR = "The app doesn't support Safe App functionality"
 const INVALID_URL_ERROR = 'The url is invalid'
@@ -150,11 +148,7 @@ export const AddCustomAppModal = ({ open, onClose, onSave, safeAppsList }: Props
 
           <div className={css.addCustomAppHelp}>
             <InfoOutlinedIcon className={css.addCustomAppHelpIcon} />
-            <Typography ml={0.5}>Learn more about building</Typography>
-            <ExternalLink className={css.addCustomAppHelpLink} href={HELP_LINK} fontWeight={700}>
-              Safe Apps
-            </ExternalLink>
-            .
+            <Typography ml={0.5}>Check the app URL and confirm it supports GOAT Mainnet.</Typography>
           </div>
         </DialogContent>
 

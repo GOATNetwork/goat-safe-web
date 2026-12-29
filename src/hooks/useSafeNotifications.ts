@@ -9,16 +9,11 @@ import useIsSafeOwner from './useIsSafeOwner'
 import { isValidSafeVersion } from './coreSDK/safeCoreSDK'
 import useSafeAddress from '@/hooks/useSafeAddress'
 import useLocalStorage from '@/services/local-storage/useLocalStorage'
-import { OFFICIAL_APP_URL, REPO_LATEST_RELEASE_URL } from '@/config/constants'
+import { REPO_LATEST_RELEASE_URL } from '@/config/constants'
 
 const REPO_LINK = {
   href: REPO_LATEST_RELEASE_URL,
   title: 'Check for GOAT Safe updates',
-}
-
-const OFFICIAL_LINK = {
-  href: OFFICIAL_APP_URL,
-  title: 'Safe{Wallet}',
 }
 
 type DismissedUpdateNotifications = {
@@ -99,10 +94,10 @@ const useSafeNotifications = (): void => {
         groupKey: OUTDATED_VERSION_KEY,
 
         message: isUnsupported
-          ? `Safe Account version ${version} is not supported by GOAT Safe. You can update your Safe Account in Safe{Wallet}.`
-          : `Your Safe Account version ${version} is out of date. Please update it using Safe{Wallet}.`,
+          ? `Safe Account version ${version} is not supported by GOAT Safe. Check GOAT Safe compatibility before proceeding.`
+          : `Your Safe Account version ${version} is out of date. Review GOAT Safe compatibility before upgrading.`,
 
-        link: OFFICIAL_LINK,
+        link: REPO_LINK,
 
         onClose: () => dismissUpdateNotification(OUTDATED_VERSION_KEY),
       }),

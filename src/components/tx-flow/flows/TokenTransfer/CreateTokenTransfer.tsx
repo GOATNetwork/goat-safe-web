@@ -90,7 +90,10 @@ export const CreateTokenTransfer = ({
   return (
     <TxCard>
       <FormProvider {...formMethods}>
-        <form onSubmit={handleSubmit(onSubmit)} className={commonCss.form}>
+        <form
+          onSubmit={handleSubmit((data) => onSubmit({ ...data, tokenDecimals: selectedToken?.tokenInfo.decimals }))}
+          className={commonCss.form}
+        >
           <FormControl fullWidth sx={{ mt: 1 }}>
             <AddressBookInput
               name={TokenTransferFields.recipient}

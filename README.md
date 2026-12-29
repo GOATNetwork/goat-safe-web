@@ -25,6 +25,19 @@ Pursuant to **Section 5 of GNU GPL v3.0**, notice is hereby given that [`GOATNet
 
 ---
 
+## GOAT Mainnet tokens
+
+**Assets** checks the [built-in list](./src/config/goatTokens.ts) on chain 2345 through the configured RPC. It shows nonzero balances for WGBTC, GOATED, USDC.g and USDT.g. **Add Token** saves other ERC-20 contracts locally, including tokens with a zero balance. No token-list server is required.
+
+**Add Token** reads decimals (0–255) from the contract. For a saved token with inconsistent precision, Assets shows the balance in base units. Add the same address again to refresh the local entry, then check the amount before submitting. Transfers, spending limits and new decimal Batch transfers verify custom token precision before building and again before submitting. Manual base units and imported Builder calls preserve their original bytes.
+
+The [GOAT contract registry](https://docs.goat.network/docs/build/contracts) lists WGBTC and GOATED. Both stablecoins use 6 decimals. Check the exact token contract on GOAT Explorer before sending funds.
+
+| Token | GOAT Mainnet contract |
+| --- | --- |
+| USDC.g (goatUSDC) | [`0x13EDB5281D64182ab5551B1eae127E4737Aa4DBA`](https://explorer.goat.network/token/0x13EDB5281D64182ab5551B1eae127E4737Aa4DBA) |
+| USDT.g (goatUSDT) | [`0x88f811007a7D7440A8ca28b214e7774cf4a7F79f`](https://explorer.goat.network/token/0x88f811007a7D7440A8ca28b214e7774cf4a7F79f) |
+
 ## Batches and sharing signatures
 
 GOAT Safe added native batches and signed JSON handoffs on 2026-12-26. The feature uses the static site, browser storage, a GOAT RPC and a wallet. It requires no transaction service.
@@ -33,6 +46,10 @@ GOAT Safe added native batches and signed JSON handoffs on 2026-12-26. The featu
 2. Review the order, values, destination addresses, calldata and Safe transaction hash. One call goes directly to its recipient. Multiple calls use the Safe version’s `MultiSendCallOnly` in a single Safe transaction. The editor accepts up to 100 calls by default, up to 200 with confirmation, 128 KiB of calldata and 1 MiB per input file.
 3. After signing, download or share the `.signed.json` file. Multiple owners can sign the same starting file independently. Each opens **Queue → Import signed files**, reviews and merges the file, signs, and returns the updated file. A coordinator can import all replies together. Verify the Safe, nonce, hash and calls before signing or executing.
 4. Anyone who receives enough signatures may submit the transaction. Use a trusted channel. Deleting an exported file cannot revoke the signatures. Drafts and signatures are local to this browser and do not sync across devices.
+
+In **ERC-20 transfer**, select a token and check the contract address, decimals and raw amount. For example, 1.23 USDC.g encodes as 1230000 base units. Changing the token clears the amount. If saved precision cannot be confirmed, check the contract and use **Enter contract manually** for integer base units. **Edit** restores standard transfers from the call bytes, including calls imported from Builder JSON.
+
+Signature progress shows local address book labels alongside owner addresses. Labels stay in the current browser. Expand **Full owner addresses** to verify signers.
 
 The optional integration test below requires Anvil on `PATH`. It reads contract code from GOAT, verifies deployed code hashes and executes only on a fresh loopback Anvil instance. For offline use, replace `rpc` with a local JSON file mapping deployment addresses to runtime bytecode.
 

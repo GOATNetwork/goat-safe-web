@@ -56,11 +56,11 @@ describe('useSafeNotifications', () => {
       expect(result.current).toBeUndefined()
       expect(showNotification).toHaveBeenCalledWith({
         variant: 'warning',
-        message: `Your Safe Account version 1.1.1 is out of date. Please update it using Safe{Wallet}.`,
+        message: `Your Safe Account version 1.1.1 is out of date. Review GOAT Safe compatibility before upgrading.`,
         groupKey: 'safe-outdated-version',
         link: {
-          href: 'https://app.safe.global',
-          title: 'Safe{Wallet}',
+          href: 'https://github.com/GOATNetwork/goat-safe-web/releases/latest',
+          title: 'Check for GOAT Safe updates',
         },
         onClose: expect.anything(),
       })
@@ -88,11 +88,11 @@ describe('useSafeNotifications', () => {
       expect(result.current).toBeUndefined()
       expect(showNotification).toHaveBeenCalledWith({
         variant: 'warning',
-        message: `Safe Account version 0.0.1 is not supported by GOAT Safe. You can update your Safe Account in Safe{Wallet}.`,
+        message: `Safe Account version 0.0.1 is not supported by GOAT Safe. Check GOAT Safe compatibility before proceeding.`,
         groupKey: 'safe-outdated-version',
         link: {
-          href: 'https://app.safe.global',
-          title: 'Safe{Wallet}',
+          href: 'https://github.com/GOATNetwork/goat-safe-web/releases/latest',
+          title: 'Check for GOAT Safe updates',
         },
         onClose: expect.anything(),
       })

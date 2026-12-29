@@ -5,7 +5,13 @@ import { address, call, check, checkCalls, fileLimit, integer, raw, size, type C
 type Input = { type: string; name?: string; components?: Input[] }
 export type Method = { name: string; inputs: Input[]; payable?: boolean; stateMutability?: string }
 type Values = Record<string, unknown>
-export type DraftCall = Call & { id: string; methodFragment?: Method; inputValues?: Values }
+export type DraftCall = Call & {
+  id: string
+  methodFragment?: Method
+  inputValues?: Values
+  tokenAmountInput?: string
+  tokenDecimals?: number
+}
 export const newId = () => utils.hexlify(utils.randomBytes(16))
 const object = (v: unknown): v is Values => !!v && typeof v === 'object' && !Array.isArray(v)
 const own = (values: Values, k: string) => Object.prototype.hasOwnProperty.call(values, k)

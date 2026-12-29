@@ -43,7 +43,15 @@ const digest = (calls: DraftCall[], cache?: RowHashes) => {
 }
 export const sameVersion = (a?: DraftVersion, b?: DraftVersion) =>
   a?.draftId === b?.draftId && a?.revision === b?.revision && a?.draftDigest === b?.draftDigest
-const minimal = ({ id, to, value, data }: DraftCall): DraftCall => ({ id, to, value, data, operation: 0 })
+// The decimal snapshot is a local review constraint, even if display hints are compacted away.
+const minimal = ({ id, to, value, data, tokenDecimals }: DraftCall): DraftCall => ({
+  id,
+  to,
+  value,
+  data,
+  operation: 0,
+  ...(tokenDecimals !== undefined && { tokenDecimals }),
+})
 export const packDraft = (rows: DraftCall[], previous?: DraftVersion, cache?: RowHashes) => {
   checkCalls(rows)
   let compact = false

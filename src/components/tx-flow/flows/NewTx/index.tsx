@@ -1,5 +1,10 @@
 import { useCallback, useContext } from 'react'
-import { SendNFTsButton, SendTokensButton, CustomTransactionButton } from '@/components/tx-flow/common/TxButton'
+import {
+  SendNFTsButton,
+  SendTokensButton,
+  CustomTransactionButton,
+  txButtonSx,
+} from '@/components/tx-flow/common/TxButton'
 import BatchTransactions from '../BatchTransactions'
 import { SignedFiles } from '@/components/transactions/SignedFiles'
 import { Button, Container, Grid, Paper, SvgIcon, Typography } from '@mui/material'
@@ -48,7 +53,7 @@ const NewTxFlow = () => {
               </Typography>
             </Grid>
 
-            <Grid item xs={12} md={5} className={css.pane} gap={2}>
+            <Grid item xs={12} md={6} className={css.pane} gap={2}>
               <Typography variant="h4" className={css.type}>
                 <SvgIcon component={AssetsIcon} inheritViewBox color="secondary" />
                 Assets
@@ -64,10 +69,10 @@ const NewTxFlow = () => {
               </Typography>
 
               <CustomTransactionButton onClick={onCustomClick} />
-              <Button variant="outlined" fullWidth onClick={() => setTxFlow(<BatchTransactions />)}>
+              <Button variant="outlined" fullWidth sx={txButtonSx} onClick={() => setTxFlow(<BatchTransactions />)}>
                 Batch transactions
               </Button>
-              <SignedFiles />
+              <SignedFiles buttonProps={{ fullWidth: true, size: 'medium', sx: txButtonSx }} />
             </Grid>
           </Grid>
         </Grid>

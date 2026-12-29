@@ -19,7 +19,7 @@ export const useTokenAmount = (selectedToken: SafeBalanceResponse['items'][0] | 
 
 export const useVisibleTokens = () => {
   const isOnlySpendingLimitBeneficiary = useIsOnlySpendingLimitBeneficiary()
-  const { balances } = useBalances()
+  const balances = useBalances().balances.filter((item) => !item.precisionError)
   const spendingLimits = useAppSelector(selectSpendingLimits)
   const wallet = useWallet()
 

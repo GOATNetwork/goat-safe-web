@@ -16,6 +16,7 @@ export const SpendingLimitFields = { ...Fields, ...TokenAmountFields }
 export type NewSpendingLimitFlowProps = {
   [SpendingLimitFields.beneficiary]: string
   [SpendingLimitFields.tokenAddress]: string
+  tokenDecimals?: number
   [SpendingLimitFields.amount]: string
   [SpendingLimitFields.resetTime]: string
 }

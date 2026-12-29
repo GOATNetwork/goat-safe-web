@@ -2,6 +2,7 @@ import React from 'react'
 import { Box, Button, Grid, Typography } from '@mui/material'
 import css from './styles.module.css'
 import Link from 'next/link'
+import { AppRoutes } from '@/config/routes'
 
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import WelcomeLogin from './WelcomeLogin'
@@ -57,9 +58,9 @@ const NewSafeSocial = () => {
                 <BulletListItem text="Add more signers later to level up your security" />
               </ul>
 
-              <Link href="https://safe.global/campaigns/social-login-gnosis" passHref>
+              <Link href={AppRoutes.welcome.index} passHref>
                 <Button startIcon={<ChevronLeftIcon />} className={css.button}>
-                  Back to landing page
+                  Back to GOAT Safe
                 </Button>
               </Link>
             </Box>

@@ -6,14 +6,14 @@ import { AppRoutes } from '@/config/routes'
 import { useContext } from 'react'
 import { TxModalContext } from '..'
 
-const buttonSx = {
-  height: '58px',
+export const txButtonSx = {
+  minHeight: '58px',
   '& svg path': { fill: 'currentColor' },
 }
 
 export const SendTokensButton = ({ onClick, sx }: { onClick: () => void; sx?: ButtonProps['sx'] }) => {
   return (
-    <Button onClick={onClick} variant="contained" sx={sx ?? buttonSx} fullWidth>
+    <Button onClick={onClick} variant="contained" sx={sx ?? txButtonSx} fullWidth>
       Send tokens
     </Button>
   )
@@ -28,7 +28,7 @@ export const SendNFTsButton = () => {
 
   return (
     <Link href={{ pathname: AppRoutes.balances.nfts, query: { safe: router.query.safe } }} passHref legacyBehavior>
-      <Button variant="contained" sx={buttonSx} fullWidth onClick={onClick}>
+      <Button variant="contained" sx={txButtonSx} fullWidth onClick={onClick}>
         Send NFTs
       </Button>
     </Link>
@@ -37,7 +37,7 @@ export const SendNFTsButton = () => {
 
 export const CustomTransactionButton = ({ onClick, sx }: { onClick: () => void; sx?: ButtonProps['sx'] }) => {
   return (
-    <Button onClick={onClick} variant="outlined" sx={sx ?? buttonSx} fullWidth>
+    <Button onClick={onClick} variant="outlined" sx={sx ?? txButtonSx} fullWidth>
       Custom transaction
     </Button>
   )

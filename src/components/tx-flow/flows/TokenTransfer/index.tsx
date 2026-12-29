@@ -21,6 +21,7 @@ export const TokenTransferFields = { ...Fields, ...TokenAmountFields }
 export type TokenTransferParams = {
   [TokenTransferFields.recipient]: string
   [TokenTransferFields.tokenAddress]: string
+  tokenDecimals?: number
   [TokenTransferFields.amount]: string
   [TokenTransferFields.type]: TokenTransferType
 }
