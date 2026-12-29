@@ -1,9 +1,7 @@
-import ExternalLink from '@/components/common/ExternalLink'
 import { NOT_AVAILABLE } from '@/components/transactions/TxDetails'
 import type { MultisigExecutionDetails } from '@safe-global/safe-gateway-typescript-sdk'
-import { Box, Typography } from '@mui/material'
+import { Typography } from '@mui/material'
 import React from 'react'
-import { HelpCenterArticle } from '@/config/constants'
 
 interface Props {
   nonce?: MultisigExecutionDetails['nonce']
@@ -18,21 +16,13 @@ const RejectionTxInfo = ({ nonce, isTxExecuted }: Props) => {
       : `Executing this on-chain rejection will replace all currently awaiting transactions with nonce ${txNonce}.`
   }`
 
-  const title = 'Why do I need to pay to reject a transaction?'
-
   return (
     <>
       <Typography data-testid="onchain-rejection" mr={2}>
         {message}
       </Typography>
       {!isTxExecuted && (
-        <Box mt={2} sx={{ width: 'fit-content' }}>
-          <ExternalLink href={HelpCenterArticle.CANCELLING_TRANSACTIONS} title={title}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Typography sx={{ textDecoration: 'underline' }}>{title}</Typography>
-            </Box>
-          </ExternalLink>
-        </Box>
+        <Typography mt={2}>Rejecting on-chain uses the Safe nonce and costs a network fee in BTC.</Typography>
       )}
     </>
   )

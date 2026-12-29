@@ -1,6 +1,6 @@
 import type { MetaTransactionData } from '@safe-global/safe-core-sdk-types'
 import type { DecodedDataResponse } from '@safe-global/safe-gateway-typescript-sdk'
-import { safeParseUnits } from '@/utils/formatters'
+import { parseTokenAmount } from '@/utils/tokenAmount'
 import { Interface } from '@ethersproject/abi'
 import { sameAddress } from '@/utils/addresses'
 
@@ -29,7 +29,7 @@ export const createTokenTransferParams = (
   tokenAddress: string,
 ): MetaTransactionData => {
   const isNativeToken = parseInt(tokenAddress, 16) === 0
-  const value = safeParseUnits(amount, decimals)?.toString() || '0'
+  const value = parseTokenAmount(amount, decimals).toString()
 
   return isNativeToken
     ? {

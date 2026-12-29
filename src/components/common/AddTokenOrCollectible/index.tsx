@@ -14,12 +14,14 @@ import {
   InputAdornment,
   SvgIcon,
   Typography,
+  TextField,
 } from '@mui/material'
 import AddressInput from '@/components/common/AddressInput'
 import { FormProvider, useForm } from 'react-hook-form'
 import { useToken } from '@/hooks/useToken'
 import NameInput from '@/components/common/NameInput'
-import NumberInput from '@/components/common/NumberInput'
+import { isTokenDecimals } from '@/utils/tokenAmount'
+import { sameAddress } from '@/utils/addresses'
 import { useAppDispatch } from '@/store'
 import { add as addToken } from '@/store/customTokensSlice'
 import { add as addCollectible } from '@/store/customCollectiblesSlice'
@@ -34,7 +36,6 @@ export type TokenEntry = {
   address: string
   name: string
   symbol: string
-  decimals: number | undefined
 }
 
 export type CollectibleEntry = {
@@ -53,7 +54,6 @@ const AddTokenOrCollectible = ({
     address: '',
     name: '',
     symbol: '',
-    decimals: undefined,
   },
 }: {
   variant?: 'token' | 'collectible'
@@ -80,6 +80,9 @@ const AddTokenOrCollectible = ({
     try {
       if (!chain) throw new Error('No chain selected')
 
+      if (!ready || !sameAddress(inputData.address, data?.address))
+        throw new Error('Wait for the contract details to load.')
+
       if (variant === 'collectible' && isERC721Data(data)) {
         const collectible = {
           address: getAddress(inputData.address),
@@ -87,13 +90,13 @@ const AddTokenOrCollectible = ({
           symbol: inputData.symbol || '',
         }
         dispatch(addCollectible([chain.chainId, collectible]))
-      } else if (isERC20Data(data)) {
+      } else if (variant === 'token' && isERC20Data(data) && isTokenDecimals(data.decimals)) {
         const token = {
           chainId: parseInt(chain.chainId),
           address: getAddress(inputData.address),
           name: inputData.name || data?.name || '',
           symbol: inputData.symbol || data?.symbol || '',
-          decimals: inputData.decimals || data?.decimals || 18,
+          decimals: data.decimals,
           logoUri: '',
           type: TokenType.ERC20,
         }
@@ -119,15 +122,20 @@ const AddTokenOrCollectible = ({
   const useTokenOrCollectible: typeof useCollectible | typeof useToken =
     variant === 'collectible' ? useCollectible : useToken
 
-  const [data, error, loading] = useTokenOrCollectible(watch('address'))
+  const address = watch('address')
+  const [data, error, loading] = useTokenOrCollectible(address)
+  const ready =
+    !loading &&
+    !error &&
+    sameAddress(address, data?.address) &&
+    (variant === 'token' ? isERC20Data(data) && isTokenDecimals(data.decimals) : isERC721Data(data))
 
   useEffect(() => {
     if (data) {
       setValue('name', data.name, { shouldValidate: true })
       setValue('symbol', data.symbol, { shouldValidate: true })
-      if (isERC20Data(data) && variant === 'token') setValue('decimals', data.decimals, { shouldValidate: true })
     }
-  }, [data, setValue, variant])
+  }, [data, setValue])
 
   const variantCapitalized = capitalizeFirstLetter(variant)
 
@@ -198,18 +206,11 @@ const AddTokenOrCollectible = ({
                   </Grid>
                   {variant === 'token' && isERC20Data(data) && (
                     <Grid item xs={6}>
-                      <NumberInput
-                        name="decimals"
+                      <TextField
                         label="Token decimals"
-                        InputLabelProps={{ shrink: true }}
-                        placeholder="Token decimals"
-                        InputProps={{
-                          endAdornment: loading ? (
-                            <InputAdornment position="end">
-                              <CircularProgress size={20} />
-                            </InputAdornment>
-                          ) : null,
-                        }}
+                        value={data.decimals}
+                        InputProps={{ readOnly: true }}
+                        helperText="Read from the token contract"
                       />
                     </Grid>
                   )}
@@ -229,7 +230,7 @@ const AddTokenOrCollectible = ({
             </Collapse>
 
             <DialogActions>
-              <Button type="submit" variant="contained" disabled={!formState.isValid || !data} disableElevation>
+              <Button type="submit" variant="contained" disabled={!formState.isValid || !ready} disableElevation>
                 Add
               </Button>
             </DialogActions>

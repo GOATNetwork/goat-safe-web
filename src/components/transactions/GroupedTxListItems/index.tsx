@@ -5,8 +5,6 @@ import { type DetailedTransaction, isMultisigExecutionInfo } from '@/utils/trans
 import ExpandableTransactionItem from '@/components/transactions/TxListItem/ExpandableTransactionItem'
 import css from './styles.module.css'
 import { ReplaceTxHoverContext, ReplaceTxHoverProvider } from './ReplaceTxHoverProvider'
-import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle } from '@/config/constants'
 
 const Disclaimer = ({ nonce }: { nonce?: number }) => (
   <Box className={css.disclaimerContainer}>
@@ -14,14 +12,6 @@ const Disclaimer = ({ nonce }: { nonce?: number }) => (
     <Typography>
       These transactions conflict as they use the same nonce. Executing one will automatically replace the other(s).
     </Typography>
-
-    <ExternalLink
-      href={HelpCenterArticle.CONFLICTING_TRANSACTIONS}
-      title="Why are transactions with the same nonce conflicting with each other?"
-      className={css.link}
-    >
-      Learn more
-    </ExternalLink>
   </Box>
 )
 

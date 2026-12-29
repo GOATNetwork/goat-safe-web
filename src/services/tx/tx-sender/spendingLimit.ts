@@ -3,7 +3,7 @@ import { getSafeSDK } from '@/hooks/coreSDK/safeCoreSDK'
 import { getSpendingLimitModuleAddress } from '@/services/contracts/spendingLimitContracts'
 import type { MetaTransactionData } from '@safe-global/safe-core-sdk-types'
 import { createAddDelegateTx, createResetAllowanceTx, createSetAllowanceTx } from '@/services/tx/spendingLimitParams'
-import { parseUnits } from '@ethersproject/units'
+import { parseTokenAmount } from '@/utils/tokenAmount'
 import { currentMinutes } from '@/utils/date'
 import { createMultiSendCallOnlyTx } from '@/services/tx/tx-sender/create'
 
@@ -18,9 +18,10 @@ export const createNewSpendingLimitTx = async (
   data: NewSpendingLimitData,
   spendingLimits: SpendingLimitState[],
   chainId: string,
-  tokenDecimals?: number,
+  tokenDecimals: number,
   existingSpendingLimit?: SpendingLimitState,
 ) => {
+  const amount = parseTokenAmount(data.amount, tokenDecimals)
   const sdk = getSafeSDK()
   const spendingLimitAddress = getSpendingLimitModuleAddress(chainId)
   if (!spendingLimitAddress || !sdk) return
@@ -51,7 +52,7 @@ export const createNewSpendingLimitTx = async (
   const tx = createSetAllowanceTx(
     data.beneficiary,
     data.tokenAddress,
-    parseUnits(data.amount, tokenDecimals).toString(),
+    amount.toString(),
     parseInt(data.resetTime),
     data.resetTime !== '0' ? currentMinutes() - 30 : 0,
     spendingLimitAddress,

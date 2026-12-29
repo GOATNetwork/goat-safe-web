@@ -14,13 +14,6 @@
   align-items: center;
 }
 
-.link {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  flex-shrink: 0;
-}
-
 .willBeReplaced {
   filter: grayscale(1);
   opacity: 0.6;

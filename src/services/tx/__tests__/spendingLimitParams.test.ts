@@ -40,6 +40,18 @@ describe('createNewSpendingLimitTx', () => {
     jest.spyOn(spendingLimit, 'getSpendingLimitModuleAddress').mockReturnValue(ZERO_ADDRESS)
   })
 
+  it.each([-6, 256, 999, undefined])('refuses invalid precision %s before enabling a module', async (decimals) => {
+    await expect(createNewSpendingLimitTx(mockData, [], '4', decimals as number)).rejects.toThrow(/precision/)
+    expect(mockSDK.isModuleEnabled).not.toHaveBeenCalled()
+    expect(txSender.createMultiSendCallOnlyTx).not.toHaveBeenCalled()
+  })
+
+  it('encodes a zero-decimal allowance exactly', async () => {
+    const spy = jest.spyOn(spendingLimitParams, 'createSetAllowanceTx')
+    await createNewSpendingLimitTx({ ...mockData, amount: '9007199254740993' }, [], '4', 0)
+    expect(spy.mock.calls[0][2]).toEqual('9007199254740993')
+  })
+
   it('returns undefined if there is no sdk instance', async () => {
     jest.spyOn(safeCoreSDK, 'getSafeSDK').mockReturnValue(undefined)
     const result = await createNewSpendingLimitTx(mockData, [], '4', 18)

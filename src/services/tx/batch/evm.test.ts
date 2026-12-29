@@ -134,6 +134,21 @@ if (path)
             replies = [ac.text, ab.text, ab.text]
           }
           if (browserTest && nonce === 0) {
+            // Local balanceOf fixtures for USDC.g (1.234567) and USDT.g (0.000001).
+            await provider.send('anvil_setCode', [
+              '0x13EDB5281D64182ab5551B1eae127E4737Aa4DBA',
+              '0x6212d68760005260206000f3',
+            ])
+            await provider.send('anvil_setCode', [
+              '0x88f811007a7D7440A8ca28b214e7774cf4a7F79f',
+              '0x600160005260206000f3',
+            ])
+            // Local custom token: decimals() = 6, balanceOf() = 1234567, other selectors return a zero word.
+            const customToken = '0x' + '57'.repeat(20)
+            await provider.send('anvil_setCode', [
+              customToken,
+              '0x60003560e01c8063313ce56714600602906370a08231146212d687020160005260206000f3',
+            ])
             const a = await mergeSignedFiles(provider, scope, [files[0]])
             const encoded = encodeTransactionMagicLink({
               data: a.verified.data,
@@ -183,6 +198,7 @@ if (path)
             execFileSync(process.execPath, ['scripts/qa-static.cjs', '--handoff'], {
               input: JSON.stringify({
                 port,
+                customToken,
                 safeAddress,
                 encoded,
                 files,

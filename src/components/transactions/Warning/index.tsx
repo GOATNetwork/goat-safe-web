@@ -4,8 +4,6 @@ import type { AlertColor } from '@mui/material'
 
 import InfoOutlinedIcon from '@/public/images/notifications/info.svg'
 import css from './styles.module.css'
-import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle } from '@/config/constants'
 
 const Warning = ({
   datatestid,
@@ -40,12 +38,7 @@ export const DelegateCallWarning = ({ showWarning }: { showWarning: boolean }): 
       title={
         <>
           This transaction calls a smart contract that will be able to modify your Safe Account.
-          {showWarning && (
-            <>
-              <br />
-              <ExternalLink href={HelpCenterArticle.UNEXPECTED_DELEGATE_CALL}>Learn more</ExternalLink>
-            </>
-          )}
+          {showWarning && ' Verify the destination contract and calldata before signing.'}
         </>
       }
       severity={severity}

@@ -99,12 +99,12 @@ export const useInitWeb3 = () => {
           dispatch(closeByGroupKey({ groupKey: RPC_URL_ERROR_KEY }))
 
           const multiWeb3ReadOnly = createMultiWeb3ReadOnly(effectiveRpcUrl, network)
+          // Balance reads can start before the deployment check resolves, especially on reconnect.
+          multiWeb3ReadOnly.isMulticallEnabled = false
           void web3ReadOnly
             .getCode(MULTICALL3_ADDRESS)
             .then((code) => {
-              if (code === '0x') {
-                ;(multiWeb3ReadOnly as unknown as { isMulticallEnabled: boolean }).isMulticallEnabled = false
-              }
+              if (current && code !== '0x') multiWeb3ReadOnly.isMulticallEnabled = true
             })
             .catch(() => undefined)
           setMultiWeb3ReadOnly(multiWeb3ReadOnly)

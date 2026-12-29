@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useContext } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useSelector } from 'react-redux'
 import { BigNumber } from 'ethers'
 import { Typography, Grid, Alert } from '@mui/material'
@@ -7,38 +7,34 @@ import SpendingLimitLabel from '@/components/common/SpendingLimitLabel'
 import { getResetTimeOptions } from '@/components/transactions/TxDetails/TxData/SpendingLimits'
 import SendAmountBlock from '@/components/tx-flow/flows/TokenTransfer/SendAmountBlock'
 import SignOrExecuteForm from '@/components/tx/SignOrExecuteForm'
-import useBalances from '@/hooks/useBalances'
+import { useReviewedToken, useBuildTokenTx, type ReviewedToken } from '../TokenTransfer/useReviewedToken'
 import useChainId from '@/hooks/useChainId'
 import { createNewSpendingLimitTx } from '@/services/tx/tx-sender'
 import { selectSpendingLimits } from '@/store/spendingLimitsSlice'
 import { formatVisualAmount } from '@/utils/formatters'
-import type { SpendingLimitState } from '@/store/spendingLimitsSlice'
+import { sameAddress } from '@/utils/addresses'
 import type { NewSpendingLimitFlowProps } from '.'
 import EthHashInfo from '@/components/common/EthHashInfo'
-import { SafeTxContext } from '../../SafeTxProvider'
 
 export const ReviewSpendingLimit = ({ params }: { params: NewSpendingLimitFlowProps }) => {
-  const [existingSpendingLimit, setExistingSpendingLimit] = useState<SpendingLimitState>()
+  const review = useReviewedToken(params)
+  if ('error' in review) return <Alert severity="warning">{review.error}</Alert>
+  return <VerifiedSpendingLimit params={params} review={review} />
+}
+
+const VerifiedSpendingLimit = ({ params, review }: { params: NewSpendingLimitFlowProps; review: ReviewedToken }) => {
   const spendingLimits = useSelector(selectSpendingLimits)
   const chainId = useChainId()
-  const { balances } = useBalances()
-  const { setSafeTx, setSafeTxError } = useContext(SafeTxContext)
-  const token = balances.find((item) => item.tokenInfo.address === params.tokenAddress)
-  const { decimals } = token?.tokenInfo || {}
-
-  useEffect(() => {
-    const existingSpendingLimit = spendingLimits.find(
-      (spendingLimit) =>
-        spendingLimit.beneficiary === params.beneficiary && spendingLimit.token.address === params.tokenAddress,
-    )
-    setExistingSpendingLimit(existingSpendingLimit)
-  }, [spendingLimits, params])
-
-  useEffect(() => {
-    createNewSpendingLimitTx(params, spendingLimits, chainId, decimals, existingSpendingLimit)
-      .then(setSafeTx)
-      .catch(setSafeTxError)
-  }, [chainId, decimals, existingSpendingLimit, params, setSafeTx, setSafeTxError, spendingLimits])
+  const { decimals } = review.tokenInfo
+  const existingSpendingLimit = spendingLimits.find(
+    (limit) =>
+      sameAddress(limit.beneficiary, params.beneficiary) && sameAddress(limit.token.address, params.tokenAddress),
+  )
+  const build = useCallback(
+    () => createNewSpendingLimitTx(params, spendingLimits, chainId, decimals, existingSpendingLimit),
+    [chainId, decimals, existingSpendingLimit, params, spendingLimits],
+  )
+  const ready = useBuildTokenTx(build)
 
   const isOneTime = params.resetTime === '0'
   const resetTime = useMemo(() => {
@@ -55,20 +51,19 @@ export const ReviewSpendingLimit = ({ params }: { params: NewSpendingLimitFlowPr
     ? getResetTimeOptions(chainId).find((time) => time.value === existingSpendingLimit?.resetTimeMin)?.label
     : undefined
 
+  if (!ready) return <Typography>Building transaction…</Typography>
   return (
-    <SignOrExecuteForm>
-      {token && (
-        <SendAmountBlock amount={params.amount} tokenInfo={token.tokenInfo} title="Amount">
-          {existingAmount && existingAmount !== params.amount && (
-            <>
-              <Typography color="error" sx={{ textDecoration: 'line-through' }} component="span">
-                {existingAmount}
-              </Typography>
-              {'→'}
-            </>
-          )}
-        </SendAmountBlock>
-      )}
+    <SignOrExecuteForm beforeSubmit={review.recheck}>
+      <SendAmountBlock amount={params.amount} tokenInfo={review.tokenInfo} title="Amount">
+        {existingAmount && existingAmount !== params.amount && (
+          <>
+            <Typography color="error" sx={{ textDecoration: 'line-through' }} component="span">
+              {existingAmount}
+            </Typography>
+            {'→'}
+          </>
+        )}
+      </SendAmountBlock>
 
       <Grid container gap={1} alignItems="center">
         <Grid item md>

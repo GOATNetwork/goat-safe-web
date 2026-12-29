@@ -2,6 +2,28 @@ import { createTokenTransferParams, createNftTransferParams } from '../tokenTran
 
 describe('Token transfer encoder', () => {
   describe('createTokenTransferParams', () => {
+    const token = '0x' + '11'.repeat(20)
+    const recipient = '0x' + '22'.repeat(20)
+    it.each([-6, 256, 999, 6.5, undefined, null])('does not encode an amount at invalid precision %s', (decimals) => {
+      expect(() => createTokenTransferParams(recipient, '1', decimals as number, token)).toThrow(/precision/)
+    })
+
+    it.each(['1.0000001', '1.0000000', '0', 'NaN', '1e8', '-1', '9'.repeat(78)])(
+      'never falls back to a zero transfer for %s',
+      (input) => {
+        expect(() => createTokenTransferParams(recipient, input, 6, token)).toThrow()
+      },
+    )
+
+    it.each([
+      [0, '1'],
+      [6, '0.000001'],
+      [255, '0.' + '0'.repeat(254) + '1'],
+    ] as const)('encodes one unit at %i decimals', (decimals, amount) => {
+      const tx = createTokenTransferParams(recipient, amount, decimals, token)
+      expect(tx.data.slice(-64)).toBe('1'.padStart(64, '0'))
+    })
+
     it('should encode the transfer of 2 ETH', () => {
       const recipient = '0x0000000000000000000000000000000000000000'
       const amount = '2'

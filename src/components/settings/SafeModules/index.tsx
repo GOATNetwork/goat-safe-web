@@ -2,7 +2,6 @@ import EthHashInfo from '@/components/common/EthHashInfo'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import { Paper, Grid, Typography, Box, IconButton, SvgIcon } from '@mui/material'
 
-import ExternalLink from '@/components/common/ExternalLink'
 import { RemoveModuleFlow } from '@/components/tx-flow/flows'
 import DeleteIcon from '@/public/images/common/delete.svg'
 import CheckWallet from '@/components/common/CheckWallet'
@@ -64,8 +63,7 @@ const SafeModules = () => {
           <Box>
             <Typography>
               Modules allow you to customize the access-control logic of your Safe Account. Modules are potentially
-              risky, so make sure to only use modules from trusted sources. Learn more about modules{' '}
-              <ExternalLink href="https://docs.safe.global/safe-core-protocol/plugins">here</ExternalLink>
+              risky, so make sure to only use modules from trusted sources.
             </Typography>
             {safeModules.length === 0 ? (
               <NoModules />

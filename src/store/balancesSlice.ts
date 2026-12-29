@@ -10,5 +10,6 @@ export const selectBalances = selector
 
 export const selectTokens = createSelector(
   selectBalances,
-  (balancesState): TokenInfo[] => balancesState.data?.map(({ tokenInfo }) => tokenInfo) ?? [],
+  (balancesState): TokenInfo[] =>
+    balancesState.data?.filter((item) => !item.precisionError).map(({ tokenInfo }) => tokenInfo) ?? [],
 )

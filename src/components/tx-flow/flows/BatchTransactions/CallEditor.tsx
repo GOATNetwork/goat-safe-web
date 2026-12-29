@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Button, Stack, TextField, MenuItem, Alert } from '@mui/material'
 import { utils } from 'ethers'
 import { fromBuilderRow, readJSON, type DraftCall, type Method } from '@/services/tx/batch/builder'
-import { address, check, integer } from '@/services/tx/batch/calls'
+import { address, check } from '@/services/tx/batch/calls'
+
+import { TokenFields, useTransferForm, usePrecisionWarning } from './TokenFields'
 
 const transfer = {
   name: 'transfer',
@@ -21,26 +23,39 @@ export function CallEditor({
   save: (c: DraftCall) => void
   cancel: () => void
 }) {
-  const [kind, setKind] = useState(row?.methodFragment ? 'abi' : row?.data === '0x' ? 'btc' : row ? 'raw' : 'btc')
+  const form = useTransferForm(row)
+  const [kind, setKind] = useState(
+    form.original ? 'erc20' : row?.methodFragment ? 'abi' : row?.data === '0x' ? 'btc' : row ? 'raw' : 'btc',
+  )
   const [to, setTo] = useState(row?.to ?? '')
   const [btc, setBtc] = useState(utils.formatEther(row?.value ?? '0'))
   const [data, setData] = useState(row?.data ?? '0x')
-  const [recipient, setRecipient] = useState('')
-  const [amount, setAmount] = useState('')
+  const warning = usePrecisionWarning(kind === 'erc20' ? form.token : undefined)
   const [method, setMethod] = useState(JSON.stringify(row?.methodFragment ?? transfer, null, 2))
   const [values, setValues] = useState(JSON.stringify(row?.inputValues ?? {}, null, 2))
   const [error, setError] = useState('')
   const submit = () => {
     try {
-      check(kind === 'erc20' || /^\d+(\.\d{1,18})?$/.test(btc), 'Enter BTC with at most 18 decimals')
-      const value = kind === 'erc20' ? '0' : utils.parseEther(btc).toString()
-      const args =
-        kind === 'erc20'
-          ? { recipient: address(recipient), amount: integer(amount) }
-          : kind === 'abi'
-          ? (readJSON(values) as Record<string, unknown>)
-          : undefined
-      const fragment = kind === 'erc20' ? transfer : kind === 'abi' ? (readJSON(method) as Method) : undefined
+      if (kind === 'erc20') {
+        if (warning) throw new Error(warning)
+        if (!form.converted.units) throw new Error(form.converted.error)
+        const next = fromBuilderRow({
+          to: form.token?.address ?? form.manualAddress.trim(),
+          value: '0',
+          contractMethod: transfer,
+          contractInputsValues: { recipient: address(form.recipient.trim()), amount: form.converted.units },
+        })
+        if (form.token) {
+          next.tokenAmountInput = form.amount
+          next.tokenDecimals = form.token.decimals
+        }
+        save({ ...next, id: row?.id ?? next.id })
+        return
+      }
+      check(/^\d+(\.\d{1,18})?$/.test(btc), 'Enter BTC with at most 18 decimals')
+      const value = utils.parseEther(btc).toString()
+      const args = kind === 'abi' ? (readJSON(values) as Record<string, unknown>) : undefined
+      const fragment = kind === 'abi' ? (readJSON(method) as Method) : undefined
       const next = fromBuilderRow({
         to: to.trim(),
         value,
@@ -54,25 +69,24 @@ export function CallEditor({
     }
   }
   return (
-    <Stack spacing={2}>
-      <TextField select label="Call type" value={kind} onChange={(e) => setKind(e.target.value)}>
+    <Stack spacing={2} onChange={() => setError('')}>
+      <TextField select id="batch-call-type" label="Call type" value={kind} onChange={(e) => setKind(e.target.value)}>
         <MenuItem value="btc">BTC transfer</MenuItem>
         <MenuItem value="erc20">ERC-20 transfer</MenuItem>
         <MenuItem value="abi">Contract method</MenuItem>
         <MenuItem value="raw">Raw calldata</MenuItem>
       </TextField>
-      <TextField
-        label={kind === 'btc' ? 'Recipient address' : kind === 'erc20' ? 'Token contract' : 'Contract address'}
-        value={to}
-        onChange={(e) => setTo(e.target.value)}
-      />
       {kind === 'erc20' ? (
-        <>
-          <TextField label="Recipient address" value={recipient} onChange={(e) => setRecipient(e.target.value)} />
-          <TextField label="Token amount in base units" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </>
+        <TokenFields form={form} warning={warning} />
       ) : (
-        <TextField label="BTC amount" value={btc} onChange={(e) => setBtc(e.target.value)} />
+        <>
+          <TextField
+            label={kind === 'btc' ? 'Recipient address' : 'Contract address'}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+          <TextField label="BTC amount" value={btc} onChange={(e) => setBtc(e.target.value)} />
+        </>
       )}
       {kind === 'raw' && (
         <TextField
@@ -109,7 +123,11 @@ export function CallEditor({
       )}
       <Stack direction="row" spacing={1}>
         <Button onClick={cancel}>Cancel</Button>
-        <Button variant="contained" onClick={submit}>
+        <Button
+          variant="contained"
+          disabled={!!warning || (kind === 'erc20' && !form.converted.units)}
+          onClick={submit}
+        >
           {row ? 'Save changes' : 'Add call'}
         </Button>
       </Stack>

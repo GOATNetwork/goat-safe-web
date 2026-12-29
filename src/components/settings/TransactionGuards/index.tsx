@@ -3,10 +3,8 @@ import useSafeInfo from '@/hooks/useSafeInfo'
 import { Paper, Grid, Typography, Box, IconButton, SvgIcon } from '@mui/material'
 
 import css from './styles.module.css'
-import ExternalLink from '@/components/common/ExternalLink'
 import { SAFE_FEATURES } from '@safe-global/protocol-kit/dist/src/utils'
 import { hasSafeFeature } from '@/utils/safe-versions'
-import { HelpCenterArticle } from '@/config/constants'
 import DeleteIcon from '@/public/images/common/delete.svg'
 import CheckWallet from '@/components/common/CheckWallet'
 import { useContext } from 'react'
@@ -66,8 +64,7 @@ const TransactionGuards = () => {
             <Typography>
               Transaction guards impose additional constraints that are checked prior to executing a Safe transaction.
               Transaction guards are potentially risky, so make sure to only use transaction guards from trusted
-              sources. Learn more about transaction guards{' '}
-              <ExternalLink href={HelpCenterArticle.TRANSACTION_GUARD}>here</ExternalLink>.
+              sources.
             </Typography>
             {safe.guard ? (
               <GuardDisplay guardAddress={safe.guard.value} chainId={safe.chainId} />

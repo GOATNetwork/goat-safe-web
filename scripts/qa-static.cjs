@@ -100,10 +100,111 @@ async function welcomeLayout(browser) {
   }
 }
 // Optional Anvil integration. Each newPage has its own isolated storage.
+async function batchEditor(page, safeAddress, customToken) {
+  await page.evaluate((address) => {
+    const stale = {
+      address,
+      chainId: 2345,
+      decimals: 8,
+      symbol: 'OLD',
+      name: 'Legacy token',
+      extensions: { custom: true },
+    }
+    localStorage.setItem('GOATSAFE__customTokens', JSON.stringify({ 2345: [stale] }))
+  }, customToken)
+  await page.goto(host + '/balances/?safe=goat:' + safeAddress)
+  await page.getByText('goatUSDC', { exact: true }).waitFor()
+  await page.getByText('goatUSDT', { exact: true }).waitFor()
+  const legacy = page.getByRole('row').filter({ hasText: 'Legacy token' })
+  await legacy.getByText(/1234567 base units.*contract reports 6/).waitFor()
+  assert.equal(await legacy.getByRole('button', { name: 'Send' }).count(), 0)
+  await page.getByText('Add Token', { exact: true }).click()
+  await page.getByLabel(/Token Address/).fill(customToken)
+  const decimals = page.getByLabel('Token decimals', { exact: true })
+  assert.equal(await decimals.inputValue(), '6')
+  assert.ok(await decimals.evaluate((input) => input.readOnly))
+  await page.locator('input[name=name]').fill('QA custom token')
+  await page.locator('input[name=symbol]').fill('USD+')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const repaired = page.getByRole('row').filter({ hasText: 'QA custom token' })
+  await repaired.getByText(/1\.23457.*USD\+/).waitFor()
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('GOATSAFE__customTokens'))['2345'][0].decimals),
+    6,
+  )
+  await page
+    .getByRole('button', { name: /^Connect/ })
+    .first()
+    .click()
+  await page.locator('onboard-v2').getByText('Rabby Wallet', { exact: true }).first().click()
+  const button = (name) => page.getByRole('button', { name, exact: true }).first()
+  await repaired.getByRole('button', { name: 'Send' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('input[name=recipient]').fill(safeAddress)
+  await dialog.locator('input[name=amount]').fill('1.2300')
+  await button('Next').click()
+  await dialog.getByText(/1230000 base units if fungible/).waitFor()
+  page.once('dialog', (confirm) => confirm.accept())
+  await dialog.getByRole('button', { name: 'close', exact: true }).first().click()
+  await dialog.waitFor({ state: 'hidden' })
+  console.log('Stale precision warning, read-only Add Token and custom transfer review passed')
+  await button('New transaction').click()
+  const batch = button('Batch transactions')
+  await batch.waitFor()
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 815 })
+    // The mobile breakpoint animates the dialog's left edge. Measure both buttons after it settles.
+    await page.getByRole('dialog').evaluate(async (dialog) => {
+      await new Promise(requestAnimationFrame)
+      const animations = document.getAnimations().filter((animation) => {
+        const target = animation.effect?.target
+        return target && target.contains(dialog) && animation.effect.getTiming().iterations === 1
+      })
+      await Promise.allSettled(animations.map((animation) => animation.finished))
+    })
+    const [box, other] = await Promise.all([batch.boundingBox(), button('Import signed files').boundingBox()])
+    assert.ok(box && other && Math.abs(box.height - other.height) < 1 && Math.abs(box.width - other.width) < 1)
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y + box.height <= other.y)
+  }
+  await page.setViewportSize({ width: 1280, height: 815 })
+  await batch.click()
+  await button('Add transaction').click()
+  await page.locator('#batch-call-type').click()
+  await page.getByRole('option', { name: 'ERC-20 transfer' }).click()
+  await page.locator('#batch-token').click()
+  await page.getByRole('option', { name: /USDT\.g.*Balance 0\.000001/ }).waitFor()
+  await page.getByRole('option', { name: /USDC\.g.*Balance 1\.234567/ }).click()
+  await page.getByLabel('Recipient address').fill(safeAddress)
+  const amount = page.getByLabel('Token amount', { exact: true })
+  await amount.fill('1.2300')
+  await page.getByText('1230000 base units', { exact: true }).waitFor()
+  await button('Add call').click()
+  await button('Edit').click()
+  assert.equal(await amount.inputValue(), '1.2300')
+  assert.equal(await page.getByLabel('Recipient address').inputValue(), safeAddress)
+  await button('Save changes').click()
+  await button('Add transaction').click()
+  await page.locator('#batch-call-type').click()
+  await page.getByRole('option', { name: 'ERC-20 transfer' }).click()
+  await page.locator('#batch-token').click()
+  await page.getByRole('option', { name: /Token .*0x5757/ }).click()
+  await page.getByLabel('Recipient address').fill(safeAddress)
+  await amount.fill('0.000001')
+  await button('Add call').click()
+  await button('Review batch').click()
+  await dialog.getByRole('heading', { name: 'Review transaction', exact: true }).waitFor()
+  await dialog.getByText('Contract reports 0.000001 · 1 base units if fungible', { exact: true }).waitFor()
+  console.log('Curated asset discovery, new transaction buttons and decimal batch edit passed')
+}
+
 // The only RPC destination is the test's loopback node, and browser reads are allowlisted.
 async function handoff(browser) {
-  const { port, safeAddress, encoded, files, replies, other, methodsToCheck } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  const { port, safeAddress, customToken, encoded, files, replies, other, methodsToCheck } = JSON.parse(
+    fs.readFileSync(0, 'utf8'),
+  )
   assert.ok(Number.isInteger(port) && port > 0 && port < 65536)
+  const { getAddress } = require('ethers/lib/utils')
+  const owners = files.map((text) => getAddress(JSON.parse(text).signatures[0].signer))
   const pages = []
   const file = (text) => ({ name: 'test.signed.json', mimeType: 'application/json', buffer: Buffer.from(text) })
   const url = host + '/transactions/queue/?safe=goat:' + safeAddress
@@ -129,6 +230,15 @@ async function handoff(browser) {
   const errors = []
   async function open(width, link = false) {
     const { page, errs } = await pageFor(browser, { width, height: 815 })
+    if (link) {
+      await page.addInitScript(([first, second]) => {
+        localStorage.setItem(
+          'GOATSAFE__addressBook',
+          JSON.stringify({ 2345: { [first]: 'CFO', [second]: 'Treasury' } }),
+        )
+      }, owners)
+    }
+    if (width === 1280) await injectTestWallet(page, false, owners[0])
     errors.push(errs)
     pages.push(page)
     await page.route('https://rpc.goat.network/**', async (r) => {
@@ -172,6 +282,16 @@ async function handoff(browser) {
       b = await open(390, true),
       c = await open(768)
     await b.getByText(/1 of 3 verified signatures/).waitFor()
+    await b
+      .getByText(/Signed ·/)
+      .filter({ hasText: /CFO \(0x/i })
+      .first()
+      .waitFor()
+    await b
+      .getByText(/Request 2 more/)
+      .filter({ hasText: /Treasury \(0x/i })
+      .first()
+      .waitFor()
     assert.ok(await action(b).isEnabled())
     const before = await action(b).boundingBox()
     assert.ok(before && before.y + before.height <= 815 && before.x + before.width <= 390)
@@ -217,6 +337,7 @@ async function handoff(browser) {
     }
     await copy('Copy 0x address', safeAddress)
     await copy('Copy goat:0x…', 'goat:' + safeAddress)
+    await batchEditor(a, safeAddress, customToken)
     await a.goto(host + '/new-safe/load/?chain=goat')
     const name = a.locator('input[name=name]'),
       address = a.locator('input[name=address]')
@@ -250,11 +371,9 @@ async function handoff(browser) {
     throw e
   }
 }
-// Exercise the real wallet picker. Providers and accounts are local test doubles.
-async function injectedRouting(browser) {
-  for (const legacy of [false, true]) {
-    const { page, errs } = await pageFor(browser, { width: 1280, height: 850 })
-    await page.addInitScript((legacy) => {
+function injectTestWallet(page, legacy, owner) {
+  return page.addInitScript(
+    ({ legacy, owner }) => {
       window.accountRequests = []
       const provider = (label, digit) => ({
         isMetaMask: true,
@@ -264,9 +383,9 @@ async function injectedRouting(browser) {
           switch (method) {
             case 'eth_requestAccounts':
               window.accountRequests.push(label)
-              return ['0x' + digit.repeat(40)]
+              return [owner || '0x' + digit.repeat(40)]
             case 'eth_accounts':
-              return ['0x' + digit.repeat(40)]
+              return [owner || '0x' + digit.repeat(40)]
             case 'eth_chainId':
               return '0x929'
             case 'net_version':
@@ -291,7 +410,15 @@ async function injectedRouting(browser) {
           ),
         )
       }
-    }, legacy)
+    },
+    { legacy, owner },
+  )
+}
+// Exercise the real wallet picker. Providers and accounts are local test doubles.
+async function injectedRouting(browser) {
+  for (const legacy of [false, true]) {
+    const { page, errs } = await pageFor(browser, { width: 1280, height: 850 })
+    await injectTestWallet(page, legacy)
     await page.goto(host + '/welcome/')
     await page.waitForFunction(() => window.next?.router?.isReady)
     await page

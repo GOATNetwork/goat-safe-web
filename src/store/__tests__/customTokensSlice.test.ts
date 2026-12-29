@@ -1,5 +1,5 @@
 import type { TokenInfo } from '@uniswap/token-lists'
-import { add, customTokensSlice, removeByChain } from '../customTokensSlice'
+import { add, customTokensSlice, remove, removeByChain } from '../customTokensSlice'
 
 describe('customTokensSlice', () => {
   const token1: TokenInfo = {
@@ -19,6 +19,15 @@ describe('customTokensSlice', () => {
     decimals: 18,
     logoURI: '',
   }
+
+  it('updates and removes a saved contract across address casing changes', () => {
+    const token = { ...token1, address: '0x' + 'ab'.repeat(20) }
+    const other = { ...token, address: '0x' + 'AB'.repeat(20), decimals: 0 }
+    const initial = customTokensSlice.reducer(undefined, add(['1', token]))
+    const next = customTokensSlice.reducer(initial, add(['1', other]))
+    expect(next['1']).toEqual([{ ...other, extensions: { custom: true } }])
+    expect(customTokensSlice.reducer(next, remove(['1', token.address]))['1']).toEqual([])
+  })
 
   it('should remove all custom tokens for the target chain only', () => {
     const stateWithTokens = customTokensSlice.reducer(

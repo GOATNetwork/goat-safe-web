@@ -10,9 +10,12 @@ import { checkCalls, fileLimit, reviewCalls, sameCalls } from '@/services/tx/bat
 import { BatchDraftStorage, type Draft, sameVersion } from '@/services/tx/batch/draft'
 import { CallEditor } from './CallEditor'
 import { CallList } from './CallList'
+import { useWeb3ReadOnly } from '@/hooks/wallets/web3'
+import { verifyDraftPrecision } from './tokenTransfer'
 
 const Review = ({ draft, storage, blocked }: { draft: Draft; storage: BatchDraftStorage; blocked: boolean }) => {
   const { safe } = useSafeInfo()
+  const provider = useWeb3ReadOnly()
   const { safeTx, setSafeTx, setSafeTxError } = useContext(SafeTxContext)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -21,9 +24,12 @@ const Review = ({ draft, storage, blocked }: { draft: Draft; storage: BatchDraft
     setSafeTx(undefined)
     setSafeTxError(undefined)
     const calls = draft.calls.map(({ to, value, data, operation }) => ({ to, value, data, operation }))
-    const build = calls.length === 1 ? createTx(calls[0]) : createMultiSendCallOnlyTx(calls)
-    build
-      .then((tx) => {
+    setReady(false)
+    setError('')
+    verifyDraftPrecision(draft.calls, provider)
+      .then(async () => {
+        if (!active) return
+        const tx = await (calls.length === 1 ? createTx(calls[0]) : createMultiSendCallOnlyTx(calls))
         if (!active) return
         if (!sameCalls(calls, reviewCalls(tx.data, safe.chainId, safe.version ?? '')))
           throw new Error('Built transaction differs from your draft')
@@ -36,7 +42,7 @@ const Review = ({ draft, storage, blocked }: { draft: Draft; storage: BatchDraft
     return () => {
       active = false
     }
-  }, [draft, safe.chainId, safe.version, setSafeTx, setSafeTxError])
+  }, [draft, provider, safe.chainId, safe.version, setSafeTx, setSafeTxError])
   if (error) return <Alert severity="error">{error}</Alert>
   if (!ready || !safeTx) return <Typography>Building transaction…</Typography>
   return (
@@ -44,7 +50,8 @@ const Review = ({ draft, storage, blocked }: { draft: Draft; storage: BatchDraft
       isBatch
       disableSubmit={blocked}
       draft={draft}
-      beforeSubmit={() => {
+      beforeSubmit={async () => {
+        await verifyDraftPrecision(draft.calls, provider)
         if (
           !sameVersion(draft, storage.read()) ||
           !sameCalls(draft.calls, reviewCalls(safeTx.data, safe.chainId, safe.version ?? ''))

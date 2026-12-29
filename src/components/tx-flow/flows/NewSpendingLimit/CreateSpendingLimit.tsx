@@ -2,7 +2,8 @@ import { useCallback, useMemo } from 'react'
 import { Controller, FormProvider, useForm } from 'react-hook-form'
 import { Button, CardActions, FormControl, InputLabel, MenuItem, Select, Typography } from '@mui/material'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
-import { defaultAbiCoder, parseUnits } from 'ethers/lib/utils'
+import { defaultAbiCoder } from 'ethers/lib/utils'
+import { invalidPrecision, isTokenDecimals, parseTokenAmount } from '@/utils/tokenAmount'
 
 import AddressBookInput from '@/components/common/AddressBookInput'
 import useChainId from '@/hooks/useChainId'
@@ -18,7 +19,8 @@ import useBalances from '@/hooks/useBalances'
 export const _validateSpendingLimit = (val: string, decimals?: number) => {
   // Allowance amount is uint96 https://github.com/safe-global/safe-modules/blob/master/allowances/contracts/AlowanceModule.sol#L52
   try {
-    const amount = parseUnits(val, decimals)
+    if (!isTokenDecimals(decimals)) return invalidPrecision
+    const amount = parseTokenAmount(val, decimals)
     defaultAbiCoder.encode(['int96'], [amount])
   } catch (e) {
     return Number(val) > 1 ? 'Amount is too big' : 'Amount is too small'
@@ -33,7 +35,7 @@ export const CreateSpendingLimit = ({
   onSubmit: (data: NewSpendingLimitFlowProps) => void
 }) => {
   const chainId = useChainId()
-  const { balances } = useBalances()
+  const balances = useBalances().balances.filter((item) => !item.precisionError)
 
   const resetTimeOptions = useMemo(() => getResetTimeOptions(chainId), [chainId])
 
@@ -61,7 +63,9 @@ export const CreateSpendingLimit = ({
   return (
     <TxCard>
       <FormProvider {...formMethods}>
-        <form onSubmit={handleSubmit(onSubmit)}>
+        <form
+          onSubmit={handleSubmit((data) => onSubmit({ ...data, tokenDecimals: selectedToken?.tokenInfo.decimals }))}
+        >
           <FormControl fullWidth sx={{ mb: 3 }}>
             <AddressBookInput name={SpendingLimitFields.beneficiary} label="Beneficiary" />
           </FormControl>

@@ -1,7 +1,5 @@
 import React from 'react'
 import { Alert, AlertTitle } from '@mui/material'
-import ExternalLink from '@/components/common/ExternalLink'
-import { HelpCenterArticle } from '@/config/constants'
 
 type ThirdPartyCookiesWarningProps = {
   onClose: () => void
@@ -19,13 +17,7 @@ export const ThirdPartyCookiesWarning = ({ onClose }: ThirdPartyCookiesWarningPr
         borderRadius: '0px !important',
       })}
     >
-      <AlertTitle>
-        Third party cookies are disabled. Safe Apps may therefore not work properly. You can find out more information
-        about this{' '}
-        <ExternalLink href={HelpCenterArticle.COOKIES} fontSize="inherit">
-          here
-        </ExternalLink>
-      </AlertTitle>
+      <AlertTitle>Third-party cookies are disabled. Some embedded Safe Apps may not work properly.</AlertTitle>
     </Alert>
   )
 }

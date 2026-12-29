@@ -1,15 +1,14 @@
 import type { ReactElement, SyntheticEvent } from 'react'
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { BigNumberish, BytesLike } from 'ethers'
-import { Button, CardActions, Typography } from '@mui/material'
+import { Alert, Button, CardActions, Typography } from '@mui/material'
 import SendToBlock from '@/components/tx/SendToBlock'
 import { type TokenTransferParams } from '@/components/tx-flow/flows/TokenTransfer/index'
 import SendAmountBlock from '@/components/tx-flow/flows/TokenTransfer/SendAmountBlock'
-import useBalances from '@/hooks/useBalances'
+import type { ReviewedToken } from './useReviewedToken'
 import useSpendingLimit from '@/hooks/useSpendingLimit'
 import useSpendingLimitGas from '@/hooks/useSpendingLimitGas'
 import AdvancedParams, { useAdvancedParams } from '@/components/tx/AdvancedParams'
-import { parseUnits } from '@ethersproject/units'
 import { EMPTY_DATA, ZERO_ADDRESS } from '@safe-global/protocol-kit/dist/src/utils/constants'
 import useSafeInfo from '@/hooks/useSafeInfo'
 import { Errors, logError } from '@/services/exceptions'
@@ -38,7 +37,9 @@ export type SpendingLimitTxParams = {
 const ReviewSpendingLimitTx = ({
   params,
   onSubmit,
+  review: { tokenInfo, units, recheck },
 }: {
+  review: ReviewedToken
   params: TokenTransferParams
   onSubmit: SubmitCallback
 }): ReactElement => {
@@ -48,38 +49,42 @@ const ReviewSpendingLimitTx = ({
   const currentChain = useCurrentChain()
   const onboard = useOnboard()
   const { safe, safeAddress } = useSafeInfo()
-  const { balances } = useBalances()
-  const token = balances.find((item) => item.tokenInfo.address === params.tokenAddress)
-  const spendingLimit = useSpendingLimit(token?.tokenInfo)
+  const spendingLimit = useSpendingLimit(tokenInfo)
+  const delegate = spendingLimit?.beneficiary
+  const matches = spendingLimit?.token.decimals === tokenInfo.decimals
 
-  const txParams: SpendingLimitTxParams = useMemo(
-    () => ({
+  const txParams = useMemo<SpendingLimitTxParams | undefined>(() => {
+    if (!delegate || !matches) return
+    return {
       safeAddress,
-      token: spendingLimit?.token.address || ZERO_ADDRESS,
+      token: tokenInfo.address,
       to: params.recipient,
-      amount: parseUnits(params.amount, token?.tokenInfo.decimals).toString(),
+      amount: units,
       paymentToken: ZERO_ADDRESS,
       payment: 0,
-      delegate: spendingLimit?.beneficiary || ZERO_ADDRESS,
+      delegate,
       signature: EMPTY_DATA,
-    }),
-    [
-      params.amount,
-      params.recipient,
-      safeAddress,
-      spendingLimit?.beneficiary,
-      spendingLimit?.token,
-      token?.tokenInfo.decimals,
-    ],
-  )
+    }
+  }, [delegate, matches, params.recipient, safeAddress, tokenInfo.address, units])
+
+  const active = useRef<SpendingLimitTxParams>()
+  useEffect(() => {
+    active.current = txParams
+    return () => {
+      active.current = undefined
+    }
+  }, [txParams])
 
   const { gasLimit, gasLimitLoading } = useSpendingLimitGas(txParams)
 
   const [advancedParams, setManualParams] = useAdvancedParams(gasLimit)
 
+  if (!txParams)
+    return <Alert severity="warning">Spending limit unavailable or changed. Check the token and try again.</Alert>
+
   const handleSubmit = async (e: SyntheticEvent) => {
     e.preventDefault()
-    if (!onboard) return
+    if (!onboard || !isSubmittable || gasLimitLoading) return
 
     setIsSubmittable(false)
     setSubmitError(undefined)
@@ -87,6 +92,8 @@ const ReviewSpendingLimitTx = ({
     const txOptions = getTxOptions(advancedParams, currentChain)
 
     try {
+      await recheck()
+      if (active.current !== txParams) throw new Error('Spending limit changed. Review the transfer again.')
       await dispatchSpendingLimitTxExecution(txParams, txOptions, onboard, safe.chainId, safeAddress)
       onSubmit('', true)
       setTxFlow(undefined)
@@ -109,7 +116,7 @@ const ReviewSpendingLimitTx = ({
           Blockchain Explorer.
         </Typography>
 
-        {token && <SendAmountBlock amount={params.amount} tokenInfo={token.tokenInfo} />}
+        <SendAmountBlock amount={params.amount} tokenInfo={tokenInfo} />
 
         <SendToBlock address={params.recipient} />
 
