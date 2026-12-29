@@ -1,4 +1,6 @@
-import { spawn } from 'child_process'
+import { signatures } from '@/tests/fixtures/reviewSignatures'
+import { encodeTransactionMagicLink } from '../txMagicLink'
+import { spawn, execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
 import { Contract, constants, providers, utils, Wallet } from 'ethers'
 import { getGoatCanonicalDeployments } from '@/services/contracts/deployments'
@@ -66,7 +68,11 @@ if (path)
         provider.pollingInterval = 50
         expect((await provider.getNetwork()).chainId).toBe(2345)
         const d = getGoatCanonicalDeployments(version)
-        for (const deployment of [d.safeL2Singleton!, d.proxyFactory!, d.multiSendCallOnly!]) {
+        const browserTest = process.env.GOAT_QA_EXPORT === '1' && version === '1.5.0' && threshold === 3
+        const deployments = [d.safeL2Singleton!, d.proxyFactory!, d.multiSendCallOnly!]
+        if (browserTest)
+          deployments.push(d.multiSend!, d.fallbackHandler!, d.signMessageLib!, d.createCall!, d.simulateTxAccessor!)
+        for (const deployment of deployments) {
           const addr = deployment.networkAddresses[chainId]
           const code = rpc ? await rpc.getCode(addr) : codes[addr]
           expect(Object.values(deployment.deployments).some((x) => x.codeHash === utils.keccak256(code))).toBe(true)
@@ -127,6 +133,67 @@ if (path)
             await expect(prepareExecution(provider, scope, ab.verified, await sender.getAddress())).rejects.toThrow()
             replies = [ac.text, ab.text, ab.text]
           }
+          if (browserTest && nonce === 0) {
+            const a = await mergeSignedFiles(provider, scope, [files[0]])
+            const encoded = encodeTransactionMagicLink({
+              data: a.verified.data,
+              signatures: a.verified.signatures,
+            } as typeof a.verified)
+            // A separate preview-only proposal exercises pagination and every built-in decoder.
+            const abi = new utils.Interface(signatures.map((s) => 'function ' + s))
+            const previewCalls = signatures.map((signature, i) =>
+              call({
+                to: i === 8 ? safeAddress : target,
+                value: '0',
+                data: abi.encodeFunctionData(
+                  signature,
+                  abi
+                    .getFunction(signature)
+                    .inputs.map((p) =>
+                      p.type === 'address'
+                        ? owners[0].address
+                        : p.type === 'bool'
+                        ? true
+                        : i === 2
+                        ? constants.MaxUint256
+                        : 4,
+                    ),
+                ),
+              }),
+            )
+            const alternate = { ...data, data: encodeBatch(previewCalls) }
+            const digest = await safe.getTransactionHash(
+              alternate.to,
+              0,
+              alternate.data,
+              1,
+              alternate.safeTxGas,
+              0,
+              0,
+              alternate.gasToken,
+              alternate.refundReceiver,
+              0,
+            )
+            const signed = utils.joinSignature(owners[0]._signingKey().signDigest(digest))
+            const other = await prepareSignedFile(
+              provider,
+              scope,
+              new EternalSafeTransaction(alternate, { [owners[0].address]: signed }, 1),
+            )
+            execFileSync(process.execPath, ['scripts/qa-static.cjs', '--handoff'], {
+              input: JSON.stringify({
+                port,
+                safeAddress,
+                encoded,
+                files,
+                replies,
+                other: other.text,
+                methodsToCheck: signatures.map((s) => s.split('(')[0]),
+              }),
+              stdio: ['pipe', 'inherit', 'inherit'],
+              timeout: 90000,
+            })
+          }
           const merged = await mergeSignedFiles(provider, scope, replies)
           expect(merged.verified.signatures.size).toBe(3)
           const exec = await prepareExecution(provider, scope, merged.verified, await sender.getAddress())
@@ -165,5 +232,5 @@ if (path)
         node.kill()
       }
     },
-    30000,
+    process.env.GOAT_QA_EXPORT === '1' ? 140000 : 30000,
   )

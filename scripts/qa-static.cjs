@@ -63,6 +63,166 @@ async function notificationRace(browser) {
   assert.equal(await claim(pages[0], '0xDEF'), false)
   await context.close()
 }
+async function welcomeLayout(browser) {
+  for (const width of [1511, 360, 390, 430, 768, 1024, 1280, 1440]) {
+    const { page, errs } = await pageFor(browser, { width, height: 815 })
+    await page.goto(host + '/welcome/')
+    await page.waitForFunction(() => window.next?.router?.isReady)
+    const help = page.getByText('Help', { exact: true }).first()
+    const check = async () => {
+      await help.scrollIntoViewIfNeeded()
+      const hit = await help.evaluate((el) => {
+        const link = el.closest('a,button,[role="button"]') || el
+        const r = link.getBoundingClientRect()
+        return link.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      })
+      assert.ok(hit, 'Help is covered at ' + width)
+    }
+    await check()
+    const paste = page.getByText('Paste signed JSON', { exact: true })
+    await paste.focus()
+    await page.keyboard.press('Enter')
+    await page.locator('textarea').first().fill('{}')
+    await page.getByText('Review pasted JSON', { exact: true }).click()
+    await page.getByRole('alert').last().waitFor()
+    await check()
+    if (width < 1200)
+      assert.ok(
+        await page.evaluate(
+          () =>
+            document.querySelector('textarea').getBoundingClientRect().bottom <=
+            document.querySelector('h1').getBoundingClientRect().top,
+        ),
+        'overlap at ' + width,
+      )
+    assert.deepEqual(errs, [])
+    await page.close()
+  }
+}
+// Optional Anvil integration. Each newPage has its own isolated storage.
+// The only RPC destination is the test's loopback node, and browser reads are allowlisted.
+async function handoff(browser) {
+  const { port, safeAddress, encoded, files, replies, other, methodsToCheck } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  assert.ok(Number.isInteger(port) && port > 0 && port < 65536)
+  const pages = []
+  const file = (text) => ({ name: 'test.signed.json', mimeType: 'application/json', buffer: Buffer.from(text) })
+  const url = host + '/transactions/queue/?safe=goat:' + safeAddress
+  const methods = new Set([
+    'eth_chainId',
+    'net_version',
+    'eth_blockNumber',
+    'eth_getCode',
+    'eth_getLogs',
+    'eth_getBalance',
+    'eth_getStorageAt',
+    'eth_getTransactionCount',
+    'eth_call',
+    'eth_getBlockByNumber',
+    'eth_getTransactionByHash',
+    'eth_getTransactionReceipt',
+    'eth_gasPrice',
+    'eth_feeHistory',
+    'eth_maxPriorityFeePerGas',
+    'eth_estimateGas',
+  ])
+  const unexpected = []
+  const errors = []
+  async function open(width, link = false) {
+    const { page, errs } = await pageFor(browser, { width, height: 815 })
+    errors.push(errs)
+    pages.push(page)
+    await page.route('https://rpc.goat.network/**', async (r) => {
+      const headers = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'POST,OPTIONS',
+        'access-control-allow-headers': '*',
+      }
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ headers, status: 204 })
+      if (r.request().method() !== 'POST') return r.abort()
+      const body = r.request().postDataJSON()
+      for (const q of [].concat(body)) {
+        if (!methods.has(q.method)) {
+          unexpected.push(q.method)
+          return r.abort()
+        }
+      }
+      const rpc = await fetch('http://127.0.0.1:' + port, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { 'content-type': 'application/json' },
+      })
+      return r.fulfill({ headers, contentType: 'application/json', body: await rpc.text() })
+    })
+    await page.goto(link ? host + '/transactions/tx/?safe=goat:' + safeAddress + '&tx=' + encoded : url)
+    return page
+  }
+  const action = (page) => page.getByTestId('single-group-actions').getByRole('button')
+  const load = async (page, texts) => {
+    await page.getByText('Import signed files', { exact: true }).first().click()
+    await page.getByRole('dialog').locator('input[type=file]').setInputFiles(texts.map(file))
+  }
+  const merge = async (page, count) => {
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText(new RegExp(count + ' of 3 verified signatures')).waitFor()
+    await action(page).click()
+    await dialog.waitFor({ state: 'hidden' })
+  }
+  try {
+    const a = await open(1280),
+      b = await open(390, true),
+      c = await open(768)
+    await b.getByText(/1 of 3 verified signatures/).waitFor()
+    assert.ok(await action(b).isEnabled())
+    const before = await action(b).boundingBox()
+    assert.ok(before && before.y + before.height <= 815 && before.x + before.width <= 390)
+    await b
+      .getByRole('dialog')
+      .locator('.MuiDialogContent-root')
+      .evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+    assert.deepEqual(await action(b).boundingBox(), before)
+    await b.getByRole('button', { name: 'Cancel' }).click()
+    await b.goto(url)
+    await b.getByText(/No proposals saved/).waitFor()
+    await load(b, [files[0]])
+    await merge(b, 1)
+    await load(b, [files[1]])
+    await merge(b, 2)
+    await load(c, [files[0], files[2]])
+    await merge(c, 2)
+    await load(a, [files[0], other])
+    const dialog = a.getByRole('dialog')
+    await dialog.getByText(/3\/5 → 4\/5/).waitFor()
+    await dialog.getByText('Unlimited approval', { exact: true }).waitFor()
+    for (const name of methodsToCheck.slice(0, 10)) assert.ok((await dialog.innerText()).includes(name + '('), name)
+    await dialog.getByRole('button', { name: 'Go to page 2' }).click()
+    for (const name of methodsToCheck.slice(10)) assert.ok((await dialog.innerText()).includes(name + '('), name)
+    assert.equal(await action(a).count(), 0)
+    assert.equal(await a.getByText('Review & import this group').count(), 2)
+    await a.getByText('Review & import this group').first().click()
+    await action(a).waitFor()
+    await a.getByRole('button', { name: 'Cancel' }).click()
+    const stored = await a.evaluate(() => JSON.parse(localStorage.getItem('GOATSAFE__addedTxs')))
+    const saved = Object.values(stored['2345'])[0]
+    assert.deepEqual(Object.keys(saved), [JSON.parse(files[0]).safeTxHash.toLowerCase()])
+    await load(a, replies)
+    await merge(a, 3)
+    await load(c, [replies[1]])
+    await merge(c, 3)
+    assert.deepEqual(unexpected, [])
+    assert.deepEqual(errors.flat(), [])
+    console.log('Anvil handoff passed across three isolated contexts')
+  } catch (e) {
+    for (const page of pages) {
+      const details = page.getByText('Details', { exact: true }).first()
+      if (await details.isVisible()) await details.click({ timeout: 600 }).catch(() => {})
+      console.error((await page.locator('body').innerText()).slice(-800))
+    }
+    console.error(errors, unexpected)
+    throw e
+  }
+}
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM, headless: true })
   try {
@@ -71,8 +231,10 @@ async function run() {
       browser.version(),
       fs.readdirSync(path.join(root, '_next/static')).filter((n) => !['chunks', 'css', 'media'].includes(n)),
     )
+    if (process.argv.includes('--handoff')) return await handoff(browser)
     await smoke(browser)
     await notificationRace(browser)
+    await welcomeLayout(browser)
     console.log('Static checks passed')
   } finally {
     await browser.close()

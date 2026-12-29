@@ -1,24 +1,9 @@
+import { signatures } from '@/tests/fixtures/reviewSignatures'
 import { utils, constants } from 'ethers'
 import { decodeKnown, describeCalls } from '../callReview'
 import { decodeCandidates } from '@/hooks/useDecodeTx'
 import { isNativePayment } from '@/utils/nativeTransfer'
 const [safe, a, b, c, d] = ['11', '22', '33', '44', '55'].map((v) => '0x' + v.repeat(20))
-const signatures = [
-  'transfer(address,uint256)',
-  'transferFrom(address,address,uint256)',
-  'approve(address,uint256)',
-  'increaseAllowance(address,uint256)',
-  'setApprovalForAll(address,bool)',
-  'addOwnerWithThreshold(address,uint256)',
-  'removeOwner(address,address,uint256)',
-  'swapOwner(address,address,address)',
-  'changeThreshold(uint256)',
-  'enableModule(address)',
-  'disableModule(address,address)',
-  'setGuard(address)',
-  'setFallbackHandler(address)',
-  'changeMasterCopy(address)',
-]
 const abi = new utils.Interface(signatures.map((s) => 'function ' + s))
 const make = (fn: string, args: unknown[], to = safe) => ({
   to,

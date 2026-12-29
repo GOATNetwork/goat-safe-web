@@ -1,0 +1,16 @@
+export const signatures = [
+  'transfer(address,uint256)',
+  'transferFrom(address,address,uint256)',
+  'approve(address,uint256)',
+  'increaseAllowance(address,uint256)',
+  'setApprovalForAll(address,bool)',
+  'addOwnerWithThreshold(address,uint256)',
+  'removeOwner(address,address,uint256)',
+  'swapOwner(address,address,address)',
+  'changeThreshold(uint256)',
+  'enableModule(address)',
+  'disableModule(address,address)',
+  'setGuard(address)',
+  'setFallbackHandler(address)',
+  'changeMasterCopy(address)',
+]

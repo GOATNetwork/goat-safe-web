@@ -102,7 +102,7 @@ it('preserves selected files and pasted JSON across history retries until the ex
   const expectDraft = () => {
     expect(screen.getByRole('dialog')).toBe(dialog)
     expect(screen.getByText('example.signed.json · Unverified')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Review & merge' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Review & import signatures' })).toBeDisabled()
     expect(screen.getByLabelText('Paste signed JSON')).toHaveValue('{"draft":')
   }
   const poll = () =>

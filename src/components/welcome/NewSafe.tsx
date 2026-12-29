@@ -20,7 +20,7 @@ const NewSafe = () => {
   return (
     <>
       <Grid container spacing={3} p={3} pb={0} flex={1} direction="row-reverse">
-        <Grid item xs={12} lg={6}>
+        <Grid item xs={12} lg={6} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
           <WelcomeLogin />
           <WelcomeSignedFiles />
         </Grid>

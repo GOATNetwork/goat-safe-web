@@ -7,7 +7,7 @@ import TxHeader from '@/components/transactions/TxHeader'
 import { useContext } from 'react'
 import { TxModalContext } from '@/components/tx-flow'
 import BatchTransactions from '@/components/tx-flow/flows/BatchTransactions'
-import { Box, Button } from '@mui/material'
+import { Box, Button, Typography } from '@mui/material'
 
 const Queue: NextPage = () => {
   const { setTxFlow } = useContext(TxModalContext)
@@ -26,6 +26,10 @@ const Queue: NextPage = () => {
           </Button>
           <SignedFiles receive />
         </Box>
+        <Typography mb={2} variant="body2">
+          This queue is local to this browser. Open a trusted Smart Link or import signed files to collect signatures.
+          You can send the same snapshot to several owners and import their replies together.
+        </Typography>
         <Box mb={4}>
           {/* The main queue of signed transactions */}
           <PaginatedTxns useTxns={useTxQueue} />

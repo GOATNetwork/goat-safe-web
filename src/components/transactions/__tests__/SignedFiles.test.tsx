@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { constants } from 'ethers'
-import { WelcomeSignedFiles } from '../SignedFiles'
+import { shareMethod, WelcomeSignedFiles } from '../SignedFiles'
 import { FileHandoff } from '../FileHandoff'
 import { ReviewedCalls } from '../TxDetails/ReviewedCalls'
 import type { TransactionDetails } from '@/utils/transaction-guards'
@@ -74,4 +74,14 @@ it('renders both ordered recipients and BTC values without a connected wallet', 
   expect(screen.getByText('#2 · 2.0 BTC')).toBeInTheDocument()
   expect(screen.getByText(recipient)).toBeInTheDocument()
   expect(screen.getByText(safeAddress)).toBeInTheDocument()
+})
+
+it.each([
+  [0, 'file'],
+  [2000, 'link'],
+  [2001, 'long'],
+  [8192, 'long'],
+  [8193, 'file'],
+] as const)('uses the correct sharing policy for %i characters', (length, method) => {
+  expect(shareMethod(length)).toBe(method)
 })
