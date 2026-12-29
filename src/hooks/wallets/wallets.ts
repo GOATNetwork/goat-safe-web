@@ -1,3 +1,4 @@
+import { bindInjected } from './injected'
 import { TREZOR_APP_URL, TREZOR_EMAIL, WC_PROJECT_ID } from '@/config/constants'
 import type { RecommendedInjectedWallets, WalletInit } from '@web3-onboard/common/dist/types.d'
 import type { ChainInfo } from '@safe-global/safe-gateway-typescript-sdk'
@@ -40,7 +41,11 @@ const ledger = (): WalletInit => {
 }
 
 const WALLET_MODULES: { [key in WALLET_KEYS]: (chain: ChainInfo) => WalletInit } = {
-  [WALLET_KEYS.INJECTED]: () => injectedWalletModule(),
+  [WALLET_KEYS.INJECTED]: () =>
+    bindInjected(
+      injectedWalletModule(),
+      injectedWalletModule({ displayUnavailable: [ProviderLabel.MetaMask, ProviderLabel.OKXWallet] }),
+    ),
   [WALLET_KEYS.WALLETCONNECT_V2]: (chain) => walletConnectV2(chain),
   [WALLET_KEYS.COINBASE]: () => coinbaseModule({ darkMode: prefersDarkMode() }),
   [WALLET_KEYS.LEDGER]: () => ledger(),

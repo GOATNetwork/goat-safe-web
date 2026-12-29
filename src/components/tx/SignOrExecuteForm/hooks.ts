@@ -104,25 +104,33 @@ export const useTxActions = (): TxActions => {
         if (saved(id)?.approvals?.[owner]?.status === 'pending')
           throw new Error('An approval is already pending for this owner')
         let submittedHash: string | undefined
-        await dispatchOnChainSigning(safeTx, id, onboard, chainId, owner, (txKey, approval) => {
-          submittedHash = approval.txHash
-          dispatch(
-            updateApproval({
-              chainId,
-              safeAddress,
-              txKey,
-              approval: draft ? { ...approval, draft } : approval,
-              status: 'pending',
-              submitted: true,
-            }),
-          )
-        })
+        await dispatchOnChainSigning(
+          safeTx,
+          id,
+          onboard,
+          chainId,
+          owner,
+          (txKey, approval) => {
+            submittedHash = approval.txHash
+            dispatch(
+              updateApproval({
+                chainId,
+                safeAddress,
+                txKey,
+                approval: draft ? { ...approval, draft } : approval,
+                status: 'pending',
+                submitted: true,
+              }),
+            )
+          },
+          wallet,
+        )
         const persisted = !!submittedHash && saved(id)?.approvals?.[owner]?.txHash === submittedHash
         return { mode: 'onchain_approve_pending', txId: id, owner, persisted }
       }
 
       // Otherwise, sign off-chain
-      const signedTx = await dispatchTxSigning(safeTx, version, onboard, chainId, txId)
+      const signedTx = await dispatchTxSigning(safeTx, version, onboard, chainId, txId, wallet)
       const tx = await proposeTx(wallet.address, signedTx, txId)
       const signature = signedTx.signatures.get(owner)
       const persisted = !!signature && saved(tx.txId)?.signatures?.[owner] === signature.data
@@ -143,7 +151,7 @@ export const useTxActions = (): TxActions => {
       }
 
       // Execute the tx via connected wallet
-      await dispatchTxExecution(safeTx, txOptions, txId, onboard, chainId, safeAddress, reviewed)
+      await dispatchTxExecution(safeTx, txOptions, txId, onboard, chainId, safeAddress, reviewed, wallet)
 
       return txId
     }

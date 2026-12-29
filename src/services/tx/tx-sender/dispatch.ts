@@ -1,3 +1,5 @@
+import type { ConnectedWallet } from '@/hooks/wallets/useOnboard'
+import { assertActive } from '@/hooks/wallets/session'
 import { watchSubmission, readSubmission, pending } from '../receipts'
 import { sendExecution } from './sendExecution'
 import type { PreparedExecution } from '../txExecutionAdapter'
@@ -28,12 +30,14 @@ export const dispatchTxSigning = async (
   onboard: OnboardAPI,
   chainId: SafeInfo['chainId'],
   txId?: string,
+  expected?: ConnectedWallet,
 ): Promise<EternalSafeTransaction | SafeTransaction> => {
-  const sdk = await getSafeSDKWithSigner(onboard, chainId)
+  const sdk = await getSafeSDKWithSigner(onboard, chainId, expected)
 
   let signedTx: EternalSafeTransaction | SafeTransaction | undefined
   try {
     signedTx = await tryOffChainTxSigning(safeTx, safeVersion, sdk)
+    if (expected?.revision !== undefined) assertActive(onboard, expected)
   } catch (error) {
     txDispatch(TxEvent.SIGN_FAILED, {
       txId,
@@ -57,8 +61,9 @@ export const dispatchOnChainSigning = async (
   chainId: SafeInfo['chainId'],
   expectedOwner: string,
   onSubmitted: (hash: string, pending: PendingApproval) => void,
+  expected?: ConnectedWallet,
 ) => {
-  const sdk = await getUncheckedSafeSDK(onboard, chainId)
+  const sdk = await getUncheckedSafeSDK(onboard, chainId, expected)
   const [safeTxHash, owner, address] = await Promise.all([
     sdk.getTransactionHash(safeTx),
     sdk.getEthAdapter().getSignerAddress(),
@@ -91,6 +96,7 @@ export const dispatchTxExecution = async (
   chainId: SafeInfo['chainId'],
   safeAddress: string,
   reviewed?: PreparedExecution,
+  expected?: ConnectedWallet,
 ): Promise<string> => {
   const eventParams = { txId }
 
@@ -98,7 +104,7 @@ export const dispatchTxExecution = async (
   if (previous && pending(previous)) throw new Error('An execution is already awaiting verification')
   let result: Awaited<ReturnType<typeof sendExecution>>
   try {
-    result = await sendExecution(safeTx, txOptions, onboard, { chainId, safeAddress }, reviewed)
+    result = await sendExecution(safeTx, txOptions, onboard, { chainId, safeAddress }, reviewed, expected)
     txDispatch(TxEvent.EXECUTING, eventParams)
   } catch (error) {
     txDispatch(TxEvent.FAILED, { ...eventParams, error: asError(error) })

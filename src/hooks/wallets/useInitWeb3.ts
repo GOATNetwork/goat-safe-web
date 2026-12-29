@@ -58,11 +58,15 @@ export const useInitWeb3 = () => {
       return
     }
 
-    if (!wallet) {
+    if (!wallet || wallet.chainId !== chainId) {
       setWeb3(undefined)
     }
 
     if (wallet && wallet.chainId !== chainId) {
+      if (!effectiveRpcUrl) {
+        setWeb3ReadOnly(undefined)
+        setMultiWeb3ReadOnly(undefined)
+      }
       dispatch(
         showNotification({
           message: `Your wallet seems to be connected to the wrong network. You must change your wallet network to ${

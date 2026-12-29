@@ -1,3 +1,4 @@
+import { guardedSigner } from '@/hooks/wallets/session'
 import { getSafeSDK, GoatEthersAdapter } from '@/hooks/coreSDK/safeCoreSDK'
 import type Safe from '@safe-global/protocol-kit'
 import { ethers } from 'ethers'
@@ -85,7 +86,12 @@ export const assertWalletChain = async (onboard: OnboardAPI, chainId: string): P
 export const getAssertedChainSigner = async (
   onboard: OnboardAPI,
   chainId: SafeInfo['chainId'],
+  expected?: ConnectedWallet,
 ): Promise<JsonRpcSigner> => {
+  if (expected) {
+    if (expected.chainId !== chainId) throw new Error('Wallet connected to wrong chain.')
+    return guardedSigner(onboard, expected)
+  }
   const wallet = await assertWalletChain(onboard, chainId)
   const provider = createWeb3(wallet.provider)
   return provider.getSigner()
@@ -97,8 +103,12 @@ export const getAssertedChainSigner = async (
  * most of the values of transactionResponse which is needed when
  * dealing with smart-contract wallet owners
  */
-export const getUncheckedSafeSDK = async (onboard: OnboardAPI, chainId: SafeInfo['chainId']): Promise<Safe> => {
-  const signer = await getAssertedChainSigner(onboard, chainId)
+export const getUncheckedSafeSDK = async (
+  onboard: OnboardAPI,
+  chainId: SafeInfo['chainId'],
+  expected?: ConnectedWallet,
+): Promise<Safe> => {
+  const signer = await getAssertedChainSigner(onboard, chainId, expected)
   const sdk = getAndValidateSafeSDK()
 
   const ethAdapter = new GoatEthersAdapter({
@@ -109,8 +119,12 @@ export const getUncheckedSafeSDK = async (onboard: OnboardAPI, chainId: SafeInfo
   return sdk.connect({ ethAdapter })
 }
 
-export const getSafeSDKWithSigner = async (onboard: OnboardAPI, chainId: SafeInfo['chainId']): Promise<Safe> => {
-  const signer = await getAssertedChainSigner(onboard, chainId)
+export const getSafeSDKWithSigner = async (
+  onboard: OnboardAPI,
+  chainId: SafeInfo['chainId'],
+  expected?: ConnectedWallet,
+): Promise<Safe> => {
+  const signer = await getAssertedChainSigner(onboard, chainId, expected)
   const sdk = getAndValidateSafeSDK()
 
   const ethAdapter = new GoatEthersAdapter({
